@@ -1,0 +1,57 @@
+import { PRESETS, type PresetName } from '../presets'
+import { ZOOM_MAX, ZOOM_MIN, type BestTimes } from '../storage'
+
+const ORDER: PresetName[] = ['beginner', 'intermediate', 'expert']
+
+type Props = {
+  preset: PresetName
+  zoom: number
+  best: BestTimes
+  onPreset: (name: PresetName) => void
+  onZoom: (zoom: number) => void
+  onResetBest: () => void
+}
+
+export function SettingsTray({ preset, zoom, best, onPreset, onZoom, onResetBest }: Props) {
+  return (
+    <div className="settings">
+      <div className="settings-levels" role="group" aria-label="Level">
+        {ORDER.map((name) => (
+          <button
+            key={name}
+            type="button"
+            className="btn"
+            aria-pressed={preset === name}
+            onClick={() => onPreset(name)}
+          >
+            {PRESETS[name].label}
+          </button>
+        ))}
+      </div>
+      <label className="zoom">
+        Zoom
+        <input
+          type="range"
+          min={ZOOM_MIN}
+          max={ZOOM_MAX}
+          step={2}
+          value={zoom}
+          aria-label="Zoom"
+          onChange={(event) => onZoom(Number(event.target.value))}
+        />
+        <span>{zoom}px</span>
+      </label>
+      <div className="settings-times">
+        <span className="times-label">Best</span>
+        {ORDER.map((name) => (
+          <span key={name}>
+            {PRESETS[name].label} {best[name] == null ? '—' : `${best[name]}s`}
+          </span>
+        ))}
+        <button type="button" className="btn" onClick={onResetBest}>
+          Reset
+        </button>
+      </div>
+    </div>
+  )
+}

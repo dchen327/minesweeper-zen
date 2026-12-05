@@ -3,6 +3,9 @@ import { presetOf, type Config, type PresetName } from './presets'
 
 const KEY = 'minesweeper-zen.v1'
 
+export const ZOOM_MIN = 16
+export const ZOOM_MAX = 64
+
 export type BestTimes = Record<PresetName, number | null>
 
 export type SaveData = {
@@ -48,7 +51,7 @@ function sanitize(value: unknown): SaveData {
   if (!value || typeof value !== 'object') return base
   const record = value as Partial<SaveData>
   const zoom = record.zoom
-  if (typeof zoom === 'number' && zoom >= 16 && zoom <= 40) base.zoom = Math.round(zoom)
+  if (typeof zoom === 'number' && zoom >= ZOOM_MIN && zoom <= ZOOM_MAX) base.zoom = Math.round(zoom)
   if (record.best && typeof record.best === 'object') {
     for (const name of ['beginner', 'intermediate', 'expert'] as const) {
       const time = record.best[name]

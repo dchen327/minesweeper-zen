@@ -18,6 +18,18 @@ export function MineIcon({ crossed = false }: IconProps) {
   )
 }
 
+export function GearIcon() {
+  return (
+    <svg viewBox="0 0 32 32" aria-hidden>
+      <path
+        fill="#2a2a2a"
+        d="M13.2 3.2h5.6l.6 3.1a9 9 0 0 1 2.3 1.3l3-1.1 2.7 4.7-2.4 2.1a8.8 8.8 0 0 1 0 2.6l2.4 2.1-2.7 4.7-3-1.1a9 9 0 0 1-2.3 1.3l-.6 3.1h-5.6l-.6-3.1a9 9 0 0 1-2.3-1.3l-3 1.1-2.7-4.7 2.4-2.1a8.8 8.8 0 0 1 0-2.6l-2.4-2.1 2.7-4.7 3 1.1a9 9 0 0 1 2.3-1.3l.6-3.1z"
+      />
+      <circle cx="16" cy="16" r="4.1" fill="#c0c0c0" />
+    </svg>
+  )
+}
+
 export function FlagIcon() {
   return (
     <svg className="icon" viewBox="0 0 32 32" aria-hidden>

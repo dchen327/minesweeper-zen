@@ -4,16 +4,15 @@ import type { GenerateRequest, GenerateResult } from '../engine/generator'
 import { spaceAction, touchAction } from '../engine/input'
 import { placeMines } from '../engine/placement'
 import { mulberry32, randomSeed } from '../engine/rng'
-import { PRESETS, configFromPreset, type PresetName } from '../presets'
-import { loadSave, recordBest, writeSave, type BestTimes, type SaveData } from '../storage'
-import { BestTimesDialog } from './BestTimesDialog'
+import { configFromPreset, type PresetName } from '../presets'
+import { ZOOM_MAX, ZOOM_MIN, loadSave, recordBest, writeSave, type BestTimes, type SaveData } from '../storage'
 import { Board } from './Board'
 import { Dialog } from './Dialog'
 import { Header } from './Header'
 import { initialState, reducer } from './reducer'
+import { SettingsTray } from './SettingsTray'
 import type { Mood } from './Face'
 
-const PRESET_NAMES: PresetName[] = ['beginner', 'intermediate', 'expert']
 const LONG_PRESS_MS = 450
 const TOUCH_SLOP = 12
 
@@ -23,12 +22,11 @@ export function Game() {
   const [zoom, setZoom] = useState(saved.current.zoom)
   const [best, setBest] = useState<BestTimes>(saved.current.best)
   const [newBest, setNewBest] = useState<number | null>(null)
-  const [timesOpen, setTimesOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [faceDown, setFaceDown] = useState(false)
   const [surprised, setSurprised] = useState(false)
   const [pressed, setPressed] = useState<ReadonlySet<number>>(() => new Set())
   const [showWait, setShowWait] = useState(false)
-  const [viewport, setViewport] = useState(readViewport)
 
   const stateRef = useRef(state)
   stateRef.current = state
@@ -45,20 +43,7 @@ export function Game() {
   const modalRef = useRef(false)
 
   const { config, phase, board, startedAt, endedAt, pendingClick, failure } = state
-  modalRef.current = timesOpen || failure
-
-  useEffect(() => {
-    function onResize() {
-      setViewport(readViewport())
-    }
-    onResize()
-    window.addEventListener('resize', onResize)
-    window.visualViewport?.addEventListener('resize', onResize)
-    return () => {
-      window.removeEventListener('resize', onResize)
-      window.visualViewport?.removeEventListener('resize', onResize)
-    }
-  }, [])
+  modalRef.current = settingsOpen || failure
 
   useEffect(() => {
     if (phase !== 'generating') {
@@ -84,9 +69,13 @@ export function Game() {
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (isTyping(event.target) || event.target instanceof HTMLButtonElement) return
+      if (event.key === 'Escape') {
+        setSettingsOpen(false)
+        return
+      }
       if (event.key === 'F2') {
         event.preventDefault()
-        setTimesOpen(false)
+        setSettingsOpen(false)
         newGame()
         return
       }
@@ -105,13 +94,19 @@ export function Game() {
 
   useEffect(() => () => workerRef.current?.terminate(), [])
 
-  const cellSize = useMemo(() => {
-    const byWidth = Math.floor((viewport.w - 72) / config.width)
-    const byHeight = Math.floor((viewport.h - 200) / config.height)
-    const phone = viewport.w <= 520 || viewport.h <= 520
-    if (phone) return Math.min(40, Math.max(24, zoom))
-    return Math.max(16, Math.min(zoom, byWidth, byHeight))
-  }, [viewport, config.width, config.height, zoom])
+  useEffect(() => {
+    if (!settingsOpen) return
+    function onPointerDown(event: PointerEvent) {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (target.closest('.settings') || target.closest('.gear')) return
+      setSettingsOpen(false)
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    return () => window.removeEventListener('pointerdown', onPointerDown)
+  }, [settingsOpen])
+
+  const cellSize = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom))
 
   const displayPressed = useMemo(() => {
     if (phase === 'generating' && pendingClick != null) {
@@ -432,28 +427,6 @@ export function Game() {
 
   return (
     <div className="app" data-theme="classic" style={{ ['--cell' as string]: `${cellSize}px` }}>
-      <header className="top">
-        <h1>Minesweeper</h1>
-        <p>No guessing. Every board can be solved by logic.</p>
-      </header>
-
-      <div className="toolbar">
-        {PRESET_NAMES.map((name) => (
-          <button
-            key={name}
-            type="button"
-            className="btn"
-            aria-pressed={config.preset === name}
-            onClick={() => choosePreset(name)}
-          >
-            {PRESETS[name].label}
-          </button>
-        ))}
-        <button type="button" className="btn" onClick={() => setTimesOpen(true)}>
-          Best times
-        </button>
-      </div>
-
       <div className="panel">
         <Header
           minesLeft={minesLeft}
@@ -461,9 +434,29 @@ export function Game() {
           startedAt={startedAt}
           endedAt={endedAt}
           running={phase === 'playing'}
+          settingsOpen={settingsOpen}
           onNewGame={() => newGame()}
           onFacePress={setFaceDown}
+          onToggleSettings={() => setSettingsOpen((open) => !open)}
         />
+        {settingsOpen && (
+          <SettingsTray
+            preset={config.preset}
+            zoom={zoom}
+            best={best}
+            onPreset={choosePreset}
+            onZoom={(next) => {
+              setZoom(next)
+              persist({ zoom: next })
+            }}
+            onResetBest={() => {
+              const cleared = { beginner: null, intermediate: null, expert: null }
+              setBest(cleared)
+              persist({ best: cleared })
+            }}
+          />
+        )}
+        {newBest != null && phase === 'won' && <p className="banner">New best · {newBest}s</p>}
         <Board
           width={config.width}
           height={config.height}
@@ -481,40 +474,6 @@ export function Game() {
         />
       </div>
 
-      {newBest != null && phase === 'won' && <p className="banner">New best · {newBest}s</p>}
-
-      <label className="zoom">
-        Zoom
-        <input
-          type="range"
-          min={16}
-          max={40}
-          step={2}
-          value={zoom}
-          aria-label="Zoom"
-          onChange={(event) => {
-            const next = Number(event.target.value)
-            setZoom(next)
-            persist({ zoom: next })
-          }}
-        />
-        <span>{cellSize}px</span>
-      </label>
-      <p className="help">
-        Tap or click to reveal. Hold, right-click, or Space to flag. Tap or Space a number to clear around it.
-      </p>
-
-      {timesOpen && (
-        <BestTimesDialog
-          best={best}
-          onClose={() => setTimesOpen(false)}
-          onReset={() => {
-            const cleared = { beginner: null, intermediate: null, expert: null }
-            setBest(cleared)
-            persist({ best: cleared })
-          }}
-        />
-      )}
       {failure && (
         <Dialog title="No board found" onClose={() => newGame()}>
           <p className="hint">Couldn’t find a no-guess board — lower the mine count?</p>
@@ -530,13 +489,6 @@ export function Game() {
       )}
     </div>
   )
-}
-
-function readViewport() {
-  return {
-    w: Math.min(window.innerWidth, document.documentElement.clientWidth),
-    h: Math.min(window.innerHeight, document.documentElement.clientHeight),
-  }
 }
 
 function indexFrom(target: EventTarget | null): number | null {
