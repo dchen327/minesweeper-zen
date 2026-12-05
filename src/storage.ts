@@ -1,0 +1,72 @@
+import { validSize } from './engine/placement'
+import { presetOf, type Config, type PresetName } from './presets'
+
+const KEY = 'minesweeper-zen.v1'
+
+export type BestTimes = Record<PresetName, number | null>
+
+export type SaveData = {
+  zoom: number
+  best: BestTimes
+  last: Config
+}
+
+export function defaultSave(): SaveData {
+  return {
+    zoom: 28,
+    best: { beginner: null, intermediate: null, expert: null },
+    last: { width: 9, height: 9, mines: 10, preset: 'beginner' },
+  }
+}
+
+export function recordBest(
+  best: BestTimes,
+  preset: PresetName,
+  seconds: number,
+): { best: BestTimes; improved: boolean } {
+  const previous = best[preset]
+  if (previous != null && previous <= seconds) return { best, improved: false }
+  return { best: { ...best, [preset]: seconds }, improved: true }
+}
+
+export function loadSave(): SaveData {
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (!raw) return defaultSave()
+    return sanitize(JSON.parse(raw))
+  } catch {
+    return defaultSave()
+  }
+}
+
+export function writeSave(save: SaveData): void {
+  localStorage.setItem(KEY, JSON.stringify(save))
+}
+
+function sanitize(value: unknown): SaveData {
+  const base = defaultSave()
+  if (!value || typeof value !== 'object') return base
+  const record = value as Partial<SaveData>
+  const zoom = record.zoom
+  if (typeof zoom === 'number' && zoom >= 16 && zoom <= 40) base.zoom = Math.round(zoom)
+  if (record.best && typeof record.best === 'object') {
+    for (const name of ['beginner', 'intermediate', 'expert'] as const) {
+      const time = record.best[name]
+      if (time == null) base.best[name] = null
+      else if (typeof time === 'number' && time >= 0 && time <= 999) base.best[name] = Math.floor(time)
+    }
+  }
+  const last = readConfig(record.last)
+  if (last) base.last = last
+  return base
+}
+
+function readConfig(value: unknown): Config | null {
+  if (!value || typeof value !== 'object') return null
+  const record = value as Partial<Config>
+  const { width, height, mines } = record
+  if (typeof width !== 'number' || typeof height !== 'number' || typeof mines !== 'number') return null
+  const preset = presetOf(width, height, mines)
+  if (!preset || !validSize(width, height, mines)) return null
+  return { width, height, mines, preset }
+}

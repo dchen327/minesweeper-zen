@@ -1,0 +1,522 @@
+import { neighborTable, type Board } from './board'
+
+export type SolveResult = {
+  solved: boolean
+  revealed: Uint8Array
+}
+
+type Constraint = { cells: number[]; k: number }
+
+const COMPONENT_CAP = 20
+const NODE_CAP = 80_000
+const DERIVED_CAP = 120
+
+/**
+ * Can every safe cell be opened by logic, starting by opening `starts`?
+ * The solver reads mine positions only as the result of "clicking" a cell
+ * it has already proved safe. A solved board is one a player can finish
+ * with no guesses.
+ */
+export function solveFrom(board: Board, starts: readonly number[]): SolveResult {
+  const n = board.width * board.height
+  const revealed = new Uint8Array(n)
+  const knownMine = new Uint8Array(n)
+  const table = neighborTable(board.width, board.height)
+
+  const open = (index: number): boolean => {
+    const stack = [index]
+    while (stack.length) {
+      const current = stack.pop()!
+      if (revealed[current] || knownMine[current]) continue
+      if (board.mines[current]) return false
+      revealed[current] = 1
+      if (board.counts[current] === 0) {
+        for (const next of table[current]!) {
+          if (knownMine[next]) return false
+          if (!revealed[next]) stack.push(next)
+        }
+      }
+    }
+    return true
+  }
+
+  for (const start of starts) {
+    if (start < 0 || start >= n || !open(start)) return { solved: false, revealed }
+  }
+
+  const done = (): boolean => {
+    let hidden = 0
+    for (let i = 0; i < n; i++) if (!revealed[i]) hidden++
+    return hidden === board.mineCount
+  }
+
+  for (let guard = 0; guard <= n; guard++) {
+    if (done()) return { solved: true, revealed }
+
+    const local = deduceLocal(board, revealed, knownMine, table)
+    if (local === 'inconsistent') return { solved: false, revealed }
+    const localStep = apply(local, knownMine, open)
+    if (localStep === 'fail') return { solved: false, revealed }
+    if (localStep === 'progress') continue
+
+    const global = deduceFrontier(board, revealed, knownMine, table)
+    if (global === 'inconsistent') return { solved: false, revealed }
+    const globalStep = apply(global, knownMine, open)
+    if (globalStep === 'fail') return { solved: false, revealed }
+    if (globalStep === 'progress') continue
+
+    break
+  }
+
+  return { solved: done(), revealed }
+}
+
+function apply(
+  found: { safe: number[]; mine: number[] },
+  knownMine: Uint8Array,
+  open: (index: number) => boolean,
+): 'progress' | 'stuck' | 'fail' {
+  let progressed = false
+  for (const mine of found.mine) {
+    if (knownMine[mine]) continue
+    knownMine[mine] = 1
+    progressed = true
+  }
+  for (const safe of found.safe) {
+    if (knownMine[safe]) return 'fail'
+    if (!open(safe)) return 'fail'
+    progressed = true
+  }
+  return progressed ? 'progress' : 'stuck'
+}
+
+function deduceLocal(
+  board: Board,
+  revealed: Uint8Array,
+  knownMine: Uint8Array,
+  table: number[][],
+): { safe: number[]; mine: number[] } | 'inconsistent' {
+  const n = revealed.length
+  const extraSafe = new Uint8Array(n)
+  const extraMine = knownMine.slice()
+  const safe: number[] = []
+  const mine: number[] = []
+
+  const markSafe = (index: number): 'ok' | 'already' | 'inconsistent' => {
+    if (extraMine[index] || knownMine[index]) return 'inconsistent'
+    if (revealed[index] || extraSafe[index]) return 'already'
+    extraSafe[index] = 1
+    safe.push(index)
+    return 'ok'
+  }
+  const markMine = (index: number): 'ok' | 'already' | 'inconsistent' => {
+    if (revealed[index] || extraSafe[index]) return 'inconsistent'
+    if (extraMine[index]) return 'already'
+    extraMine[index] = 1
+    mine.push(index)
+    return 'ok'
+  }
+
+  for (let iter = 0; iter < n; iter++) {
+    const globals = applyGlobalEasy(board, revealed, extraSafe, extraMine, markSafe, markMine)
+    if (globals === 'inconsistent') return 'inconsistent'
+    if (globals) continue
+
+    const built = buildConstraints(board, revealed, extraSafe, extraMine, table)
+    if (built === 'inconsistent') return 'inconsistent'
+
+    let marked = false
+    for (const constraint of built) {
+      const result = applyTrivial(constraint, markSafe, markMine)
+      if (result === 'inconsistent') return 'inconsistent'
+      if (result) marked = true
+    }
+    if (marked) continue
+
+    const subset = applySubsets(built, markSafe, markMine)
+    if (subset === 'inconsistent') return 'inconsistent'
+    if (subset) continue
+    break
+  }
+
+  return { safe, mine }
+}
+
+function applyGlobalEasy(
+  board: Board,
+  revealed: Uint8Array,
+  extraSafe: Uint8Array,
+  extraMine: Uint8Array,
+  markSafe: (index: number) => 'ok' | 'already' | 'inconsistent',
+  markMine: (index: number) => 'ok' | 'already' | 'inconsistent',
+): boolean | 'inconsistent' {
+  const unknown: number[] = []
+  let known = 0
+  for (let i = 0; i < revealed.length; i++) {
+    if (extraMine[i]) known++
+    else if (!revealed[i] && !extraSafe[i]) unknown.push(i)
+  }
+  const remaining = board.mineCount - known
+  if (remaining < 0 || remaining > unknown.length) return 'inconsistent'
+  if (unknown.length === 0) return false
+  const mark = remaining === 0 ? markSafe : remaining === unknown.length ? markMine : null
+  if (!mark) return false
+  let changed = false
+  for (const cell of unknown) {
+    const result = mark(cell)
+    if (result === 'inconsistent') return 'inconsistent'
+    if (result === 'ok') changed = true
+  }
+  return changed
+}
+
+function buildConstraints(
+  board: Board,
+  revealed: Uint8Array,
+  extraSafe: Uint8Array,
+  extraMine: Uint8Array,
+  table: number[][],
+): Constraint[] | 'inconsistent' {
+  const constraints: Constraint[] = []
+  for (let i = 0; i < revealed.length; i++) {
+    if (!revealed[i]) continue
+    const cells: number[] = []
+    let k = board.counts[i]!
+    for (const n of table[i]!) {
+      if (extraMine[n]) k--
+      else if (!revealed[n] && !extraSafe[n]) cells.push(n)
+    }
+    if (k < 0 || k > cells.length) return 'inconsistent'
+    if (cells.length === 0) {
+      if (k !== 0) return 'inconsistent'
+      continue
+    }
+    cells.sort((a, b) => a - b)
+    constraints.push({ cells, k })
+  }
+  return constraints
+}
+
+function applyTrivial(
+  constraint: Constraint,
+  markSafe: (index: number) => 'ok' | 'already' | 'inconsistent',
+  markMine: (index: number) => 'ok' | 'already' | 'inconsistent',
+): boolean | 'inconsistent' {
+  if (constraint.k < 0 || constraint.k > constraint.cells.length) return 'inconsistent'
+  if (constraint.k !== 0 && constraint.k !== constraint.cells.length) return false
+  const mark = constraint.k === 0 ? markSafe : markMine
+  let changed = false
+  for (const cell of constraint.cells) {
+    const result = mark(cell)
+    if (result === 'inconsistent') return 'inconsistent'
+    if (result === 'ok') changed = true
+  }
+  return changed
+}
+
+function applySubsets(
+  base: Constraint[],
+  markSafe: (index: number) => 'ok' | 'already' | 'inconsistent',
+  markMine: (index: number) => 'ok' | 'already' | 'inconsistent',
+): boolean | 'inconsistent' {
+  const all = base.filter((c) => c.k > 0 && c.k < c.cells.length)
+  const keys = new Set(all.map(constraintKey))
+  let marked = false
+
+  for (let i = 0; i < all.length; i++) {
+    for (let j = 0; j < all.length; j++) {
+      if (i === j) continue
+      const a = all[i]!
+      const b = all[j]!
+      if (a.cells.length > b.cells.length) continue
+      if (!isSubset(a.cells, b.cells)) continue
+      if (a.cells.length === b.cells.length) {
+        if (a.k !== b.k) return 'inconsistent'
+        continue
+      }
+      const diffK = b.k - a.k
+      const diff = difference(b.cells, a.cells)
+      if (diffK < 0 || diffK > diff.length) return 'inconsistent'
+      if (diffK === 0 || diffK === diff.length) {
+        const mark = diffK === 0 ? markSafe : markMine
+        for (const cell of diff) {
+          const result = mark(cell)
+          if (result === 'inconsistent') return 'inconsistent'
+          if (result === 'ok') marked = true
+        }
+        continue
+      }
+      if (all.length >= DERIVED_CAP) continue
+      const derived = { cells: diff, k: diffK }
+      const key = constraintKey(derived)
+      if (keys.has(key)) continue
+      keys.add(key)
+      all.push(derived)
+    }
+  }
+  return marked
+}
+
+function constraintKey(constraint: Constraint): string {
+  return `${constraint.k}:${constraint.cells.join(',')}`
+}
+
+function isSubset(small: number[], big: number[]): boolean {
+  let j = 0
+  for (const value of small) {
+    while (j < big.length && big[j]! < value) j++
+    if (j >= big.length || big[j] !== value) return false
+    j++
+  }
+  return true
+}
+
+function difference(big: number[], small: number[]): number[] {
+  const skip = new Set(small)
+  return big.filter((cell) => !skip.has(cell))
+}
+
+type Component = {
+  cells: number[]
+  solAt: Uint32Array
+  mineAt: Uint32Array[]
+  exact: boolean
+  counts: Set<number>
+}
+
+function deduceFrontier(
+  board: Board,
+  revealed: Uint8Array,
+  knownMine: Uint8Array,
+  table: number[][],
+): { safe: number[]; mine: number[] } | 'inconsistent' {
+  const n = revealed.length
+  const unknown: number[] = []
+  let known = 0
+  for (let i = 0; i < n; i++) {
+    if (knownMine[i]) known++
+    else if (!revealed[i]) unknown.push(i)
+  }
+  const remaining = board.mineCount - known
+  if (remaining < 0 || remaining > unknown.length) return 'inconsistent'
+  if (unknown.length === 0) return { safe: [], mine: [] }
+
+  const unknownSet = new Set(unknown)
+  const frontier: number[] = []
+  const frontierSet = new Set<number>()
+  for (let i = 0; i < n; i++) {
+    if (!revealed[i]) continue
+    for (const next of table[i]!) {
+      if (unknownSet.has(next) && !frontierSet.has(next)) {
+        frontierSet.add(next)
+        frontier.push(next)
+      }
+    }
+  }
+  const interior = unknown.filter((cell) => !frontierSet.has(cell))
+
+  const built = buildConstraints(board, revealed, new Uint8Array(n), knownMine, table)
+  if (built === 'inconsistent') return 'inconsistent'
+  const components = splitComponents(frontier, built)
+  const analyses = components.map((component) => analyzeComponent(component.cells, component.constraints))
+
+  const allSums = reachableSums(analyses, -1, remaining)
+  const possibleInterior = new Set<number>()
+  for (let mines = 0; mines < allSums.length; mines++) {
+    if (!allSums[mines]) continue
+    const left = remaining - mines
+    if (left >= 0 && left <= interior.length) possibleInterior.add(left)
+  }
+  const allExact = analyses.every((component) => component.exact)
+  if (possibleInterior.size === 0 && allExact && analyses.length > 0) return 'inconsistent'
+  if (analyses.length === 0 && remaining > interior.length) return 'inconsistent'
+
+  const safe: number[] = []
+  const mine: number[] = []
+  if (possibleInterior.size === 1 && possibleInterior.has(0)) safe.push(...interior)
+  else if (interior.length > 0 && possibleInterior.size === 1 && possibleInterior.has(interior.length)) {
+    mine.push(...interior)
+  }
+
+  for (let i = 0; i < analyses.length; i++) {
+    const component = analyses[i]!
+    if (!component.exact) continue
+    const others = reachableSums(analyses, i, remaining)
+    let saw = false
+    const alwaysMine = new Array<boolean>(component.cells.length).fill(true)
+    const alwaysSafe = new Array<boolean>(component.cells.length).fill(true)
+    for (let count = 0; count < component.solAt.length; count++) {
+      const solutions = component.solAt[count]!
+      if (solutions === 0) continue
+      if (!countIsPossible(count, others, remaining, interior.length)) continue
+      saw = true
+      for (let local = 0; local < component.cells.length; local++) {
+        const minesHere = component.mineAt[local]![count]!
+        if (minesHere !== solutions) alwaysMine[local] = false
+        if (minesHere !== 0) alwaysSafe[local] = false
+      }
+    }
+    if (!saw) {
+      if (allExact) return 'inconsistent'
+      continue
+    }
+    for (let local = 0; local < component.cells.length; local++) {
+      if (alwaysMine[local]) mine.push(component.cells[local]!)
+      else if (alwaysSafe[local]) safe.push(component.cells[local]!)
+    }
+  }
+
+  return { safe, mine }
+}
+
+function splitComponents(
+  frontier: number[],
+  constraints: Constraint[],
+): { cells: number[]; constraints: Constraint[] }[] {
+  const parent = new Map<number, number>()
+  const find = (x: number): number => {
+    let root = parent.get(x) ?? x
+    if (!parent.has(x)) parent.set(x, x)
+    while (parent.get(root) !== root) root = parent.get(root)!
+    let cursor = x
+    while (cursor !== root) {
+      const next = parent.get(cursor)!
+      parent.set(cursor, root)
+      cursor = next
+    }
+    return root
+  }
+  const union = (a: number, b: number) => {
+    const ra = find(a)
+    const rb = find(b)
+    if (ra !== rb) parent.set(ra, rb)
+  }
+  for (const cell of frontier) find(cell)
+  for (const constraint of constraints) {
+    if (constraint.cells.length === 0) continue
+    for (const cell of constraint.cells) union(constraint.cells[0]!, cell)
+  }
+
+  const groups = new Map<number, { cells: number[]; constraints: Constraint[] }>()
+  for (const cell of frontier) {
+    const root = find(cell)
+    let group = groups.get(root)
+    if (!group) {
+      group = { cells: [], constraints: [] }
+      groups.set(root, group)
+    }
+    group.cells.push(cell)
+  }
+  for (const constraint of constraints) {
+    if (constraint.cells.length === 0 || constraint.k < 0 || constraint.k > constraint.cells.length) continue
+    const root = find(constraint.cells[0]!)
+    const group = groups.get(root)
+    if (group) group.constraints.push(constraint)
+  }
+  return [...groups.values()]
+}
+
+function analyzeComponent(cells: number[], constraints: Constraint[]): Component {
+  const bounds = countBounds(cells.length, constraints)
+  if (cells.length > COMPONENT_CAP) {
+    return inexact(cells, bounds)
+  }
+  const localOf = new Map(cells.map((cell, index) => [cell, index]))
+  const localConstraints = constraints.map((constraint) => ({
+    locals: constraint.cells.map((cell) => localOf.get(cell)!),
+    k: constraint.k,
+  }))
+  const n = cells.length
+  const solAt = new Uint32Array(n + 1)
+  const mineAt = Array.from({ length: n }, () => new Uint32Array(n + 1))
+  let nodes = 0
+  let aborted = false
+
+  const partial = (pos: number, mask: number): boolean => {
+    for (const constraint of localConstraints) {
+      let mines = 0
+      let unknown = 0
+      for (const local of constraint.locals) {
+        if (local >= pos) unknown++
+        else if (mask & (1 << local)) mines++
+      }
+      if (mines > constraint.k || mines + unknown < constraint.k) return false
+    }
+    return true
+  }
+
+  const walk = (pos: number, mask: number, placed: number) => {
+    if (aborted) return
+    if (++nodes > NODE_CAP) {
+      aborted = true
+      return
+    }
+    if (!partial(pos, mask)) return
+    if (pos === n) {
+      solAt[placed] = (solAt[placed] ?? 0) + 1
+      for (let local = 0; local < n; local++) {
+        if (mask & (1 << local)) mineAt[local]![placed] = (mineAt[local]![placed] ?? 0) + 1
+      }
+      return
+    }
+    walk(pos + 1, mask, placed)
+    walk(pos + 1, mask | (1 << pos), placed + 1)
+  }
+  walk(0, 0, 0)
+
+  if (aborted || solAt.every((count) => count === 0)) return inexact(cells, bounds)
+
+  const counts = new Set<number>()
+  for (let count = 0; count < solAt.length; count++) if (solAt[count]) counts.add(count)
+  return { cells, solAt, mineAt, exact: true, counts }
+}
+
+function countBounds(cellCount: number, constraints: Constraint[]): { min: number; max: number } {
+  let min = 0
+  let max = cellCount
+  for (const constraint of constraints) {
+    if (constraint.k > min) min = constraint.k
+    const upper = cellCount - (constraint.cells.length - constraint.k)
+    if (upper < max) max = upper
+  }
+  if (min > max) return { min: 0, max: cellCount }
+  return { min, max }
+}
+
+function inexact(cells: number[], bounds: { min: number; max: number }): Component {
+  const counts = new Set<number>()
+  for (let count = bounds.min; count <= bounds.max; count++) counts.add(count)
+  return {
+    cells,
+    solAt: new Uint32Array(0),
+    mineAt: [],
+    exact: false,
+    counts,
+  }
+}
+
+function reachableSums(components: Component[], skip: number, remaining: number): Uint8Array {
+  let sums = new Uint8Array(remaining + 1)
+  sums[0] = 1
+  components.forEach((component, index) => {
+    if (index === skip) return
+    const next = new Uint8Array(remaining + 1)
+    for (let sum = 0; sum <= remaining; sum++) {
+      if (!sums[sum]) continue
+      for (const count of component.counts) {
+        if (sum + count <= remaining) next[sum + count] = 1
+      }
+    }
+    sums = next
+  })
+  return sums
+}
+
+function countIsPossible(count: number, others: Uint8Array, remaining: number, interior: number): boolean {
+  const need = remaining - count
+  if (need < 0) return false
+  const lo = Math.max(0, need - interior)
+  const hi = Math.min(need, others.length - 1)
+  for (let other = lo; other <= hi; other++) if (others[other]) return true
+  return false
+}

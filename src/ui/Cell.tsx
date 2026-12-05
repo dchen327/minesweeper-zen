@@ -1,0 +1,45 @@
+import { memo } from 'react'
+import { FlagIcon, MineIcon } from './icons'
+
+type Props = {
+  index: number
+  revealed: boolean
+  flagged: boolean
+  pressed: boolean
+  count: number
+  mine: boolean
+  exploded: boolean
+  wrong: boolean
+  lost: boolean
+}
+
+function label(props: Props): string {
+  if (props.exploded || (props.lost && props.mine && !props.flagged)) return 'Mine'
+  if (props.wrong) return 'Wrong flag'
+  if (props.flagged) return 'Flag'
+  if (props.revealed) return props.count === 0 ? 'Empty' : String(props.count)
+  return 'Hidden'
+}
+
+export const Cell = memo(function Cell(props: Props) {
+  const { index, revealed, flagged, pressed, count, exploded, wrong } = props
+  const showFlag = flagged && !wrong
+  const showMine = exploded || wrong || (props.lost && props.mine && !flagged)
+  const open = revealed
+  const down = pressed && !open && !flagged
+  const className = [
+    'cell',
+    open ? 'open' : '',
+    down ? 'down' : '',
+    exploded ? 'exploded' : '',
+    open && count > 0 ? `n${count}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  return (
+    <div className={className} data-i={index} role="gridcell" aria-label={label(props)}>
+      {showMine ? <MineIcon crossed={wrong} /> : showFlag ? <FlagIcon /> : open && count > 0 ? count : null}
+    </div>
+  )
+})
