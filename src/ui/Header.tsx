@@ -29,9 +29,7 @@ export function Header({
   return (
     <div className="header well">
       <Counter value={minesLeft} label="Mines left" />
-      <Face mood={mood} onClick={onNewGame} onPressChange={onFacePress} />
-      <div className="header-right">
-        <Timer startedAt={startedAt} endedAt={endedAt} running={running} />
+      <div className="header-center">
         <button
           type="button"
           className="gear"
@@ -42,7 +40,9 @@ export function Header({
         >
           <GearIcon />
         </button>
+        <Face mood={mood} onClick={onNewGame} onPressChange={onFacePress} />
       </div>
+      <Timer startedAt={startedAt} endedAt={endedAt} running={running} />
     </div>
   )
 }
