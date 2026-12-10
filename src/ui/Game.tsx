@@ -327,6 +327,7 @@ export function Game() {
   useEffect(() => {
     const grid = gridRef.current
     if (!grid) return
+    const root: HTMLDivElement = grid
     let live: { id: number; index: number; x: number; y: number; moved: boolean; held: boolean } | null = null
     let timer = 0
 
@@ -359,10 +360,42 @@ export function Game() {
       setPressed(new Set())
     }
 
+    let pan: { x: number; y: number; key: string } | null = null
+
+    function fieldOf(): HTMLElement | null {
+      const field = root.closest('.field')
+      return field instanceof HTMLElement ? field : null
+    }
+
+    function fingersOnBoard(event: TouchEvent): Touch[] {
+      const field = fieldOf()
+      if (!field) return []
+      return Array.from(event.touches).filter((touch) => touch.target instanceof Node && field.contains(touch.target))
+    }
+
+    function midpoint(points: Touch[]) {
+      return {
+        x: (points[0]!.clientX + points[1]!.clientX) / 2,
+        y: (points[0]!.clientY + points[1]!.clientY) / 2,
+        key: points
+          .map((touch) => touch.identifier)
+          .sort((a, b) => a - b)
+          .join(','),
+      }
+    }
+
     function onStart(event: TouchEvent) {
-      if (live || event.touches.length !== 1 || modalRef.current) return
-      const touch = event.touches[0]!
-      const index = indexFrom(event.target)
+      if (modalRef.current) return
+      const points = fingersOnBoard(event)
+      if (points.length >= 2) {
+        event.preventDefault()
+        finishPress()
+        pan = midpoint(points)
+        return
+      }
+      if (pan || live || points.length !== 1) return
+      const touch = points[0]!
+      const index = indexFrom(touch.target)
       if (index == null) return
       touchLock.current = Date.now() + 1000
       live = { id: touch.identifier, index, x: touch.clientX, y: touch.clientY, moved: false, held: false }
@@ -380,7 +413,21 @@ export function Game() {
     }
 
     function onMove(event: TouchEvent) {
-      if (!live) return
+      const points = fingersOnBoard(event)
+      if (points.length >= 2) {
+        event.preventDefault()
+        const field = fieldOf()
+        const next = midpoint(points)
+        if (live) finishPress()
+        if (field && pan && pan.key === next.key) {
+          field.scrollLeft += pan.x - next.x
+          field.scrollTop += pan.y - next.y
+        }
+        pan = next
+        return
+      }
+      if (points.length === 1) event.preventDefault()
+      if (pan || !live) return
       const touch = Array.from(event.touches).find((item) => item.identifier === live!.id)
       if (!touch) return
       touchLock.current = Date.now() + 1000
@@ -393,6 +440,18 @@ export function Game() {
     }
 
     function onEnd(event: TouchEvent) {
+      const points = fingersOnBoard(event)
+      if (points.length >= 2) {
+        pan = midpoint(points)
+        event.preventDefault()
+        return
+      }
+      if (pan) {
+        pan = null
+        finishPress()
+        event.preventDefault()
+        return
+      }
       if (!live) return
       const touch = Array.from(event.changedTouches).find((item) => item.identifier === live!.id)
       if (!touch) return
@@ -412,16 +471,22 @@ export function Game() {
       }
     }
 
-    grid.addEventListener('touchstart', onStart, { passive: false })
-    grid.addEventListener('touchmove', onMove, { passive: false })
-    grid.addEventListener('touchend', onEnd, { passive: false })
-    grid.addEventListener('touchcancel', finishPress)
+    function onCancel() {
+      pan = null
+      finishPress()
+    }
+
+    const field = fieldOf() ?? root
+    field.addEventListener('touchstart', onStart, { passive: false })
+    field.addEventListener('touchmove', onMove, { passive: false })
+    field.addEventListener('touchend', onEnd, { passive: false })
+    field.addEventListener('touchcancel', onCancel)
     return () => {
       window.clearTimeout(timer)
-      grid.removeEventListener('touchstart', onStart)
-      grid.removeEventListener('touchmove', onMove)
-      grid.removeEventListener('touchend', onEnd)
-      grid.removeEventListener('touchcancel', finishPress)
+      field.removeEventListener('touchstart', onStart)
+      field.removeEventListener('touchmove', onMove)
+      field.removeEventListener('touchend', onEnd)
+      field.removeEventListener('touchcancel', onCancel)
     }
   }, [])
 

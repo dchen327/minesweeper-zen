@@ -212,10 +212,10 @@ button:focus-visible, input:focus-visible {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  touch-action: pan-x pan-y;
+  touch-action: none;
 }
 
-.grid { display: grid; touch-action: pan-x pan-y; }
+.grid { display: grid; touch-action: none; }
 
 .cell {
   width: var(--cell);
@@ -227,8 +227,9 @@ button:focus-visible, input:focus-visible {
   border-color: var(--bevel-light) var(--bevel-dark) var(--bevel-dark) var(--bevel-light);
   font-family: 'Arial Black', Impact, sans-serif;
   font-weight: 900;
-  font-size: calc(var(--cell) * 0.56);
+  font-size: calc(var(--cell) * 0.8);
   line-height: 1;
+  touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -275,6 +276,7 @@ button:focus-visible, input:focus-visible {
   font-size: 13px;
   text-align: center;
 }
+
 
 .zoom {
   display: flex;
