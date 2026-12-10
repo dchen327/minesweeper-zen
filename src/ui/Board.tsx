@@ -13,6 +13,8 @@ type Props = {
   onMouseOver: (event: MouseEvent) => void
   onMouseLeave: () => void
   gridRef: Ref<HTMLDivElement>
+  solved: boolean
+  onNext: () => void
 }
 
 export function Board({
@@ -26,6 +28,8 @@ export function Board({
   onMouseOver,
   onMouseLeave,
   gridRef,
+  solved,
+  onNext,
 }: Props) {
   const total = width * height
   const cells = []
@@ -66,6 +70,16 @@ export function Board({
       >
         {cells}
       </div>
+      {solved && (
+        <div className="solved" role="status">
+          <div className="solved-card">
+            <p className="solved-title">Solved</p>
+            <button type="button" className="btn" onClick={onNext}>
+              Next
+            </button>
+          </div>
+        </div>
+      )}
       {waiting && <div className="wait">Arranging…</div>}
     </div>
   )

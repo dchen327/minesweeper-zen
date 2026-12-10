@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useReducer, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { flagCount, neighborTable } from '../engine/board'
 import type { GenerateRequest, GenerateResult } from '../engine/generator'
+import type { TrainingResult } from '../engine/generator.worker'
 import { spaceAction, touchAction } from '../engine/input'
 import { placeMines } from '../engine/placement'
 import { mulberry32, randomSeed } from '../engine/rng'
@@ -18,8 +19,14 @@ const TOUCH_SLOP = 12
 
 export function Game() {
   const saved = useRef(loadSave())
-  const [state, dispatch] = useReducer(reducer, saved.current.last, initialState)
+  const [state, dispatch] = useReducer(reducer, saved.current, (save) =>
+    save.training
+      ? { ...initialState(configFromPreset('intermediate')), phase: 'generating' as const }
+      : initialState(save.last),
+  )
   const [zoom, setZoom] = useState(saved.current.zoom)
+  const [training, setTraining] = useState(saved.current.training)
+  const trainingRef = useRef(saved.current.training)
   const [best, setBest] = useState<BestTimes>(saved.current.best)
   const [newBest, setNewBest] = useState<number | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -55,6 +62,7 @@ export function Game() {
   }, [phase])
 
   useEffect(() => {
+    if (trainingRef.current) return
     if (phase !== 'won' || startedAt == null || endedAt == null) return
     if (scored.current === endedAt) return
     scored.current = endedAt
@@ -67,8 +75,55 @@ export function Game() {
   }, [phase, startedAt, endedAt, config.preset])
 
   useEffect(() => {
+    if (trainingRef.current) dealTraining()
+  }, [])
+
+  const drillSolved = training && phase === 'won'
+
+  useLayoutEffect(() => {
+    if (!drillSolved) return
+    const grid = gridRef.current
+    const field = grid?.closest('.field')
+    const cover = field?.querySelector(':scope > .solved')
+    if (!(field instanceof HTMLElement) || !(cover instanceof HTMLElement)) return
+    const pin = () => {
+      const box = field.getBoundingClientRect()
+      cover.style.left = `${box.left}px`
+      cover.style.top = `${box.top}px`
+      cover.style.width = `${box.width}px`
+      cover.style.height = `${box.height}px`
+    }
+    pin()
+    const observer = new ResizeObserver(pin)
+    observer.observe(field)
+    if (field.parentElement) observer.observe(field.parentElement)
+    window.addEventListener('resize', pin)
+    field.addEventListener('scroll', pin, { passive: true })
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', pin)
+      field.removeEventListener('scroll', pin)
+    }
+  }, [drillSolved])
+
+  useEffect(() => {
+    function isSpace(event: KeyboardEvent) {
+      return event.code === 'Space' || event.key === ' '
+    }
+
+    // Capture phase, before a focused button can treat Space as a click.
+    function claimSpace(event: KeyboardEvent) {
+      if (isTyping(event.target) || !isSpace(event)) return
+      event.preventDefault()
+      event.stopPropagation()
+      const target = event.target
+      if (!(target instanceof HTMLElement)) return
+      const control = target.closest('button, a, [role="button"]')
+      if (control instanceof HTMLElement) control.blur()
+    }
+
     function onKeyDown(event: KeyboardEvent) {
-      if (isTyping(event.target) || event.target instanceof HTMLButtonElement) return
+      if (isTyping(event.target)) return
       if (event.key === 'Escape') {
         setSettingsOpen(false)
         return
@@ -79,8 +134,8 @@ export function Game() {
         newGame()
         return
       }
-      if (event.code !== 'Space') return
-      event.preventDefault()
+      if (!isSpace(event)) return
+      claimSpace(event)
       if (event.repeat || modalRef.current || stateRef.current.phase !== 'playing') return
       const index = hoverRef.current
       if (index == null) return
@@ -88,9 +143,18 @@ export function Game() {
       if (action === 'flag') doFlag(index)
       else if (action === 'chord') doChord(index)
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+
+    function onKeyUp(event: KeyboardEvent) {
+      claimSpace(event)
+    }
+
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('keyup', onKeyUp, true)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('keyup', onKeyUp, true)
+    }
+  }, [hoverRef])
 
   useEffect(() => () => workerRef.current?.terminate(), [])
 
@@ -132,13 +196,55 @@ export function Game() {
     scored.current = null
     setNewBest(null)
     clearGesture()
+    if (trainingRef.current) {
+      dealTraining()
+      return
+    }
     dispatch({ type: 'new', config: next })
+  }
+
+  function dealTraining() {
+    const token = ++tokenRef.current
+    workerRef.current?.terminate()
+    scored.current = null
+    setNewBest(null)
+    clearGesture()
+    dispatch({ type: 'search', config: configFromPreset('intermediate') })
+    const worker = new Worker(new URL('../engine/generator.worker.ts', import.meta.url), { type: 'module' })
+    workerRef.current = worker
+    worker.onmessage = (event: MessageEvent<TrainingResult>) => {
+      if (token !== tokenRef.current) return
+      if (!event.data.ok) {
+        dispatch({ type: 'failed' })
+        return
+      }
+      dispatch({
+        type: 'dealt',
+        mines: event.data.mines,
+        revealed: event.data.revealed,
+        flagged: event.data.flagged,
+        goalSafe: event.data.goalSafe,
+        goalMine: event.data.goalMine,
+      })
+    }
+    worker.postMessage({ kind: 'training', seed: randomSeed(), budgetMs: 2000 })
   }
 
   function choosePreset(name: PresetName) {
     const next = configFromPreset(name)
-    persist({ last: next })
+    trainingRef.current = false
+    setTraining(false)
+    persist({ last: next, training: false })
     newGame(next)
+  }
+
+  function toggleTraining() {
+    const next = !trainingRef.current
+    trainingRef.current = next
+    setTraining(next)
+    persist({ training: next })
+    if (next) dealTraining()
+    else newGame(saveRef.current.last)
   }
 
   function runGenerate(token: number, index: number, seed: number, attempt: number) {
@@ -181,7 +287,7 @@ export function Game() {
 
   function doFlag(index: number) {
     if (stateRef.current.phase !== 'playing') return
-    dispatch({ type: 'flag', index })
+    dispatch({ type: 'flag', index, now: Date.now() })
   }
 
   function doChord(index: number) {
@@ -514,6 +620,8 @@ export function Game() {
               setZoom(next)
               persist({ zoom: next })
             }}
+            training={training}
+            onTraining={toggleTraining}
             onResetBest={() => {
               const cleared = { beginner: null, intermediate: null, expert: null }
               setBest(cleared)
@@ -521,6 +629,7 @@ export function Game() {
             }}
           />
         )}
+        {training && <p className="banner training">Training</p>}
         {newBest != null && phase === 'won' && <p className="banner">New best · {newBest}s</p>}
         <Board
           width={config.width}
@@ -536,19 +645,27 @@ export function Game() {
             setPressed(new Set())
           }}
           gridRef={gridRef}
+          solved={drillSolved}
+          onNext={() => newGame()}
         />
       </div>
 
       {failure && (
         <Dialog title="No board found" onClose={() => newGame()}>
-          <p className="hint">Couldn’t find a no-guess board — lower the mine count?</p>
+          <p className="hint">
+            {training
+              ? 'Couldn’t find a practice position. Try again?'
+              : 'Couldn’t find a no-guess board — lower the mine count?'}
+          </p>
           <div className="dialog-actions">
             <button type="button" className="btn" onClick={() => newGame()}>
               Try again
             </button>
-            <button type="button" className="btn" onClick={playAnyway}>
-              Play anyway
-            </button>
+            {!training && (
+              <button type="button" className="btn" onClick={playAnyway}>
+                Play anyway
+              </button>
+            )}
           </div>
         </Dialog>
       )}

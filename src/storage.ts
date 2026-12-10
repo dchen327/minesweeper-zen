@@ -12,6 +12,7 @@ export type SaveData = {
   zoom: number
   best: BestTimes
   last: Config
+  training: boolean
 }
 
 export function defaultSave(): SaveData {
@@ -19,6 +20,7 @@ export function defaultSave(): SaveData {
     zoom: 28,
     best: { beginner: null, intermediate: null, expert: null },
     last: { width: 9, height: 9, mines: 10, preset: 'beginner' },
+    training: false,
   }
 }
 
@@ -61,6 +63,7 @@ function sanitize(value: unknown): SaveData {
   }
   const last = readConfig(record.last)
   if (last) base.last = last
+  if (record.training === true) base.training = true
   return base
 }
 

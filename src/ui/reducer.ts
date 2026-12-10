@@ -1,7 +1,10 @@
-import { createBoard, chord, revealCell, toggleFlag, type Board } from '../engine/board'
+import { chord, createBoard, revealCell, toggleFlag, type Board } from '../engine/board'
+import { drillDone } from '../engine/training'
 import type { Config } from '../presets'
 
 export type Phase = 'ready' | 'generating' | 'playing' | 'won' | 'lost'
+
+export type Drill = { safe: Uint8Array; mine: Uint8Array }
 
 export type GameState = {
   config: Config
@@ -11,15 +14,26 @@ export type GameState = {
   endedAt: number | null
   pendingClick: number | null
   failure: boolean
+  /** Set during training. The round ends when these cells are resolved. */
+  drill: Drill | null
 }
 
 export type Action =
   | { type: 'new'; config: Config }
+  | { type: 'search'; config: Config }
   | { type: 'begin'; index: number }
   | { type: 'generated'; mines: Uint8Array; now: number }
+  | {
+      type: 'dealt'
+      mines: Uint8Array
+      revealed: Uint8Array
+      flagged: Uint8Array
+      goalSafe: Uint8Array
+      goalMine: Uint8Array
+    }
   | { type: 'failed' }
   | { type: 'reveal'; index: number; now: number }
-  | { type: 'flag'; index: number }
+  | { type: 'flag'; index: number; now: number }
   | { type: 'chord'; index: number; now: number }
 
 export function initialState(config: Config): GameState {
@@ -31,6 +45,7 @@ export function initialState(config: Config): GameState {
     endedAt: null,
     pendingClick: null,
     failure: false,
+    drill: null,
   }
 }
 
@@ -38,6 +53,8 @@ export function reducer(state: GameState, action: Action): GameState {
   switch (action.type) {
     case 'new':
       return initialState(action.config)
+    case 'search':
+      return { ...initialState(action.config), phase: 'generating' }
     case 'begin':
       if (state.phase !== 'ready') return state
       return { ...state, phase: 'generating', pendingClick: action.index, failure: false }
@@ -46,10 +63,16 @@ export function reducer(state: GameState, action: Action): GameState {
       return { ...state, failure: true }
     case 'generated':
       return start(state, action.mines, action.now)
+    case 'dealt':
+      return resume(state, action.mines, action.revealed, action.flagged, {
+        safe: action.goalSafe,
+        mine: action.goalMine,
+      })
     case 'flag': {
       if (state.phase !== 'playing' || !state.board) return state
       const board = toggleFlag(state.board, action.index)
-      return board === state.board ? state : { ...state, board }
+      if (board === state.board) return state
+      return afterMove(state, board, action.now)
     }
     case 'reveal':
     case 'chord': {
@@ -59,10 +82,31 @@ export function reducer(state: GameState, action: Action): GameState {
           ? revealCell(state.board, action.index)
           : chord(state.board, action.index)
       if (board === state.board) return state
-      return settle(state, board, action.now)
+      return afterMove(state, board, action.now)
     }
     default:
       return state
+  }
+}
+
+function resume(
+  state: GameState,
+  mines: Uint8Array,
+  revealed: Uint8Array,
+  flagged: Uint8Array,
+  drill: Drill,
+): GameState {
+  if (state.phase !== 'generating') return state
+  const board = createBoard(state.config.width, state.config.height, mines)
+  return {
+    ...state,
+    phase: 'playing',
+    board: { ...board, revealed: revealed.slice(), flagged: flagged.slice() },
+    pendingClick: null,
+    failure: false,
+    startedAt: null,
+    endedAt: null,
+    drill,
   }
 }
 
@@ -74,6 +118,18 @@ function start(state: GameState, mines: Uint8Array, now: number): GameState {
     board,
     now,
   )
+}
+
+function afterMove(state: GameState, board: Board, now: number): GameState {
+  if (board.status === 'lost') return settle(state, board, now)
+  if (
+    state.drill &&
+    drillDone(board.revealed, board.flagged, state.drill.safe, state.drill.mine)
+  ) {
+    return { ...state, board, phase: 'won', endedAt: now }
+  }
+  if (board.status === 'won') return settle(state, board, now)
+  return { ...state, board }
 }
 
 function settle(state: GameState, board: Board, now: number): GameState {
