@@ -10,6 +10,7 @@ import { ZOOM_MAX, ZOOM_MIN, loadSave, recordBest, writeSave, type BestTimes, ty
 import { Board } from './Board'
 import { Dialog } from './Dialog'
 import { Header } from './Header'
+import { loadGame, writeGame } from './gameSave'
 import { initialState, reducer } from './reducer'
 import { pinchVisualZoom, scrollAfterZoom } from './pinch'
 import { SettingsTray } from './SettingsTray'
@@ -20,16 +21,19 @@ const TOUCH_SLOP = 12
 
 export function Game() {
   const saved = useRef(loadSave())
-  const [state, dispatch] = useReducer(reducer, saved.current, (save) =>
-    save.training
+  const resumed = useRef(loadGame())
+  const [state, dispatch] = useReducer(reducer, undefined, () => {
+    if (resumed.current) return resumed.current
+    return saved.current.training
       ? { ...initialState(configFromPreset('intermediate')), phase: 'generating' as const }
-      : initialState(save.last),
-  )
+      : initialState(saved.current.last)
+  })
   const [zoom, setZoom] = useState(saved.current.zoom)
   const zoomRef = useRef(zoom)
   zoomRef.current = zoom
-  const [training, setTraining] = useState(saved.current.training)
-  const trainingRef = useRef(saved.current.training)
+  const trainingOn = resumed.current ? resumed.current.drill != null : saved.current.training
+  const [training, setTraining] = useState(trainingOn)
+  const trainingRef = useRef(trainingOn)
   const [best, setBest] = useState<BestTimes>(saved.current.best)
   const [newBest, setNewBest] = useState<number | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -78,7 +82,40 @@ export function Game() {
   }, [phase, startedAt, endedAt, config.preset])
 
   useEffect(() => {
-    if (trainingRef.current) dealTraining()
+    writeGame(state)
+  }, [state])
+
+  useEffect(() => {
+    if (!resumed.current) {
+      if (trainingRef.current) dealTraining()
+      return
+    }
+    const trainingOn = resumed.current.drill != null
+    if (trainingOn !== saved.current.training) persist({ training: trainingOn })
+  }, [])
+
+  useEffect(() => {
+    let hiddenAt: number | null = null
+    function onHide() {
+      hiddenAt = Date.now()
+      writeGame(stateRef.current)
+    }
+    function onShow() {
+      if (hiddenAt == null) return
+      const away = Date.now() - hiddenAt
+      hiddenAt = null
+      if (away > 0) dispatch({ type: 'pause', ms: away })
+    }
+    function onVisibility() {
+      if (document.visibilityState === 'hidden') onHide()
+      else onShow()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('pagehide', onHide)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('pagehide', onHide)
+    }
   }, [])
 
   const drillSolved = training && phase === 'won'

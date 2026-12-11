@@ -35,6 +35,7 @@ export type Action =
   | { type: 'reveal'; index: number; now: number }
   | { type: 'flag'; index: number; now: number }
   | { type: 'chord'; index: number; now: number }
+  | { type: 'pause'; ms: number }
 
 export function initialState(config: Config): GameState {
   return {
@@ -68,6 +69,14 @@ export function reducer(state: GameState, action: Action): GameState {
         safe: action.goalSafe,
         mine: action.goalMine,
       })
+    case 'pause': {
+      if (action.ms <= 0 || state.startedAt == null) return state
+      return {
+        ...state,
+        startedAt: state.startedAt + action.ms,
+        endedAt: state.endedAt == null ? null : state.endedAt + action.ms,
+      }
+    }
     case 'flag': {
       if (state.phase !== 'playing' || !state.board) return state
       const board = toggleFlag(state.board, action.index)

@@ -1,0 +1,148 @@
+import { createBoard, type Status } from '../engine/board'
+import { presetOf } from '../presets'
+import type { GameState } from './reducer'
+
+const KEY = 'minesweeper-zen.game'
+
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+
+type StoredGame = {
+  training: boolean
+  width: number
+  height: number
+  mines: number
+  status: Status
+  hit: number
+  elapsed: number
+  mine: number[]
+  revealed: number[]
+  flagged: number[]
+  drillSafe: number[] | null
+  drillMine: number[] | null
+}
+
+export function snapshotGame(state: GameState, now: number): StoredGame | null {
+  const { board } = state
+  if (!board || (state.phase !== 'playing' && state.phase !== 'won' && state.phase !== 'lost')) return null
+  const end = state.endedAt ?? now
+  const elapsed = state.startedAt == null ? 0 : Math.max(0, Math.min(999_000, end - state.startedAt))
+  return {
+    training: state.drill != null,
+    width: board.width,
+    height: board.height,
+    mines: board.mineCount,
+    status: state.phase === 'playing' ? 'playing' : state.phase,
+    hit: state.phase === 'lost' ? board.hit : -1,
+    elapsed,
+    mine: [...board.mines],
+    revealed: [...board.revealed],
+    flagged: [...board.flagged],
+    drillSafe: state.drill ? [...state.drill.safe] : null,
+    drillMine: state.drill ? [...state.drill.mine] : null,
+  }
+}
+
+export function restoreGame(value: unknown, now: number): GameState | null {
+  const stored = readStored(value)
+  if (!stored) return null
+  const preset = presetOf(stored.width, stored.height, stored.mines)
+  if (!preset) return null
+  const total = stored.width * stored.height
+  const mine = bits(stored.mine, total)
+  const revealed = bits(stored.revealed, total)
+  const flagged = bits(stored.flagged, total)
+  if (!mine || !revealed || !flagged) return null
+  let mineCount = 0
+  for (let i = 0; i < total; i++) if (mine[i]) mineCount++
+  if (mineCount !== stored.mines) return null
+  for (let i = 0; i < total; i++) if (revealed[i]) flagged[i] = 0
+  if (stored.status === 'lost') {
+    if (stored.hit < 0 || stored.hit >= total || !mine[stored.hit]) return null
+  } else if ([...revealed].some((open, index) => open && mine[index])) {
+    return null
+  }
+  const drill = stored.training ? readDrill(stored.drillSafe, stored.drillMine, total) : null
+  if (stored.training && !drill) return null
+  const board = createBoard(stored.width, stored.height, mine)
+  return {
+    config: { width: stored.width, height: stored.height, mines: stored.mines, preset },
+    phase: stored.status,
+    board: {
+      ...board,
+      revealed,
+      flagged,
+      status: stored.status,
+      hit: stored.status === 'lost' ? stored.hit : -1,
+    },
+    startedAt: stored.training ? null : now - stored.elapsed,
+    endedAt: stored.status === 'playing' || stored.training ? null : now,
+    pendingClick: null,
+    failure: false,
+    drill,
+  }
+}
+
+function readDrill(safe: number[] | null, mine: number[] | null, total: number): GameState['drill'] {
+  const goalSafe = bits(safe, total)
+  const goalMine = bits(mine, total)
+  if (!goalSafe || !goalMine) return null
+  let marks = 0
+  for (let i = 0; i < total; i++) if (goalSafe[i] || goalMine[i]) marks++
+  if (marks === 0) return null
+  return { safe: goalSafe, mine: goalMine }
+}
+
+function readStored(value: unknown): StoredGame | null {
+  if (!value || typeof value !== 'object') return null
+  const record = value as Partial<StoredGame>
+  if (record.training !== true && record.training !== false) return null
+  if (record.status !== 'playing' && record.status !== 'won' && record.status !== 'lost') return null
+  if (typeof record.width !== 'number' || typeof record.height !== 'number' || typeof record.mines !== 'number') return null
+  if (typeof record.hit !== 'number' || typeof record.elapsed !== 'number') return null
+  if (!Array.isArray(record.mine) || !Array.isArray(record.revealed) || !Array.isArray(record.flagged)) return null
+  return {
+    training: record.training,
+    width: record.width,
+    height: record.height,
+    mines: record.mines,
+    status: record.status,
+    hit: record.hit,
+    elapsed: Math.max(0, Math.min(999_000, Math.floor(record.elapsed))),
+    mine: record.mine,
+    revealed: record.revealed,
+    flagged: record.flagged,
+    drillSafe: Array.isArray(record.drillSafe) ? record.drillSafe : null,
+    drillMine: Array.isArray(record.drillMine) ? record.drillMine : null,
+  }
+}
+
+function bits(value: unknown, length: number): Uint8Array | null {
+  if (!Array.isArray(value) || value.length !== length) return null
+  const out = new Uint8Array(length)
+  for (let i = 0; i < length; i++) {
+    const bit = value[i]
+    if (bit !== 0 && bit !== 1) return null
+    out[i] = bit
+  }
+  return out
+}
+
+export function loadGame(store: Store = localStorage, now = Date.now()): GameState | null {
+  try {
+    const raw = store.getItem(KEY)
+    if (!raw) return null
+    return restoreGame(JSON.parse(raw), now)
+  } catch {
+    return null
+  }
+}
+
+export function writeGame(state: GameState, store: Store = localStorage, now = Date.now()): void {
+  try {
+    const snapshot = snapshotGame(state, now)
+    if (!snapshot) store.removeItem(KEY)
+    else store.setItem(KEY, JSON.stringify(snapshot))
+  } catch {
+    // The board still plays if storage is full or blocked.
+  }
+}
