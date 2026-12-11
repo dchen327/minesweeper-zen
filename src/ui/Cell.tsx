@@ -39,6 +39,7 @@ export const Cell = memo(function Cell(props: Props) {
 
   return (
     <div className={className} data-i={index} role="gridcell" aria-label={label(props)}>
+      <label className="cell-hit" htmlFor="ios-flag-switch" aria-hidden="true" />
       {showMine ? <MineIcon crossed={wrong} /> : showFlag ? <FlagIcon /> : open && count > 0 ? count : null}
     </div>
   )

@@ -11,6 +11,7 @@ import { Board } from './Board'
 import { Dialog } from './Dialog'
 import { Header } from './Header'
 import { initialState, reducer } from './reducer'
+import { scrollKeepingPoint, zoomFromPinch } from './pinch'
 import { SettingsTray } from './SettingsTray'
 import type { Mood } from './Face'
 
@@ -25,6 +26,8 @@ export function Game() {
       : initialState(save.last),
   )
   const [zoom, setZoom] = useState(saved.current.zoom)
+  const zoomRef = useRef(zoom)
+  zoomRef.current = zoom
   const [training, setTraining] = useState(saved.current.training)
   const trainingRef = useRef(saved.current.training)
   const [best, setBest] = useState<BestTimes>(saved.current.best)
@@ -429,13 +432,23 @@ export function Game() {
 
   const touchApi = useRef({ doFirstClick, doReveal, doFlag, doChord, neighborPress })
   touchApi.current = { doFirstClick, doReveal, doFlag, doChord, neighborPress }
+  const zoomApi = useRef({ setZoom, persistZoom: (_next: number) => {} })
+  zoomApi.current.setZoom = setZoom
+  zoomApi.current.persistZoom = (next) => persist({ zoom: next })
 
   useEffect(() => {
     const grid = gridRef.current
     if (!grid) return
     const root: HTMLDivElement = grid
-    let live: { id: number; index: number; x: number; y: number; moved: boolean; held: boolean } | null = null
+    let live: { id: number; index: number | null; x: number; y: number; moved: boolean; held: boolean } | null = null
     let timer = 0
+    let pinching = false
+    let pinch: { dist: number; zoom: number; key: string } | null = null
+    // iOS Safari ignores navigator.vibrate. A real tap on a switch label is the tick it will play.
+    let flagHaptic = false
+    const appleTouch =
+      /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+      (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent))
 
     function cellAt(index: number) {
       const board = stateRef.current.board
@@ -466,8 +479,6 @@ export function Game() {
       setPressed(new Set())
     }
 
-    let pan: { x: number; y: number; key: string } | null = null
-
     function fieldOf(): HTMLElement | null {
       const field = root.closest('.field')
       return field instanceof HTMLElement ? field : null
@@ -479,15 +490,40 @@ export function Game() {
       return Array.from(event.touches).filter((touch) => touch.target instanceof Node && field.contains(touch.target))
     }
 
-    function midpoint(points: Touch[]) {
-      return {
-        x: (points[0]!.clientX + points[1]!.clientX) / 2,
-        y: (points[0]!.clientY + points[1]!.clientY) / 2,
-        key: points
-          .map((touch) => touch.identifier)
-          .sort((a, b) => a - b)
-          .join(','),
-      }
+    function pinchPair(points: Touch[]): [Touch, Touch] | null {
+      if (points.length < 2) return null
+      const sorted = [...points].sort((a, b) => a.identifier - b.identifier)
+      return [sorted[0]!, sorted[1]!]
+    }
+
+    function pairKey(pair: [Touch, Touch]): string {
+      return `${pair[0].identifier},${pair[1].identifier}`
+    }
+
+    function pairDistance(pair: [Touch, Touch]): number {
+      return Math.hypot(pair[0].clientX - pair[1].clientX, pair[0].clientY - pair[1].clientY)
+    }
+
+    function rememberPinch(points: Touch[]) {
+      const pair = pinchPair(points)
+      pinch = pair
+        ? { dist: pairDistance(pair), zoom: zoomRef.current, key: pairKey(pair) }
+        : null
+    }
+
+    function applyZoom(next: number, anchorX: number, anchorY: number) {
+      const field = fieldOf()
+      const app = root.closest('.app')
+      if (!field || !(app instanceof HTMLElement)) return
+      const prev = zoomRef.current
+      if (next === prev || prev <= 0) return
+      const rect = field.getBoundingClientRect()
+      const ratio = next / prev
+      app.style.setProperty('--cell', `${next}px`)
+      field.scrollLeft = scrollKeepingPoint(field.scrollLeft, anchorX - rect.left, ratio)
+      field.scrollTop = scrollKeepingPoint(field.scrollTop, anchorY - rect.top, ratio)
+      zoomRef.current = next
+      zoomApi.current.setZoom(next)
     }
 
     function onStart(event: TouchEvent) {
@@ -496,25 +532,27 @@ export function Game() {
       if (points.length >= 2) {
         event.preventDefault()
         finishPress()
-        pan = midpoint(points)
+        pinching = true
+        rememberPinch(points)
         return
       }
-      if (pan || live || points.length !== 1) return
+      if (pinching || live || points.length !== 1) return
       const touch = points[0]!
       const index = indexFrom(touch.target)
-      if (index == null) return
       touchLock.current = Date.now() + 1000
       live = { id: touch.identifier, index, x: touch.clientX, y: touch.clientY, moved: false, held: false }
+      if (index == null) return
       hoverRef.current = index
       setSurprised(true)
       showPress(index)
       timer = window.setTimeout(() => {
-        if (!live || live.moved || stateRef.current.phase !== 'playing') return
+        if (!live || live.moved || live.index == null || stateRef.current.phase !== 'playing') return
         if (touchAction(cellAt(live.index), 'long') !== 'flag') return
         live.held = true
+        flagHaptic = appleTouch
         touchApi.current.doFlag(live.index)
         setPressed(new Set())
-        navigator.vibrate?.(12)
+        if (!appleTouch) navigator.vibrate?.(12)
       }, LONG_PRESS_MS)
     }
 
@@ -522,50 +560,77 @@ export function Game() {
       const points = fingersOnBoard(event)
       if (points.length >= 2) {
         event.preventDefault()
-        const field = fieldOf()
-        const next = midpoint(points)
+        const pair = pinchPair(points)
+        if (!pair) return
         if (live) finishPress()
-        if (field && pan && pan.key === next.key) {
-          field.scrollLeft += pan.x - next.x
-          field.scrollTop += pan.y - next.y
+        pinching = true
+        const dist = pairDistance(pair)
+        const key = pairKey(pair)
+        if (!pinch || pinch.key !== key || pinch.dist <= 0) {
+          pinch = { dist, zoom: zoomRef.current, key }
+          return
         }
-        pan = next
+        const raw = pinch.zoom * (dist / pinch.dist)
+        const next = zoomFromPinch(pinch.zoom, pinch.dist, dist, ZOOM_MIN, ZOOM_MAX)
+        applyZoom(next, (pair[0].clientX + pair[1].clientX) / 2, (pair[0].clientY + pair[1].clientY) / 2)
+        if (Math.round(raw) !== next) pinch = { dist, zoom: next, key }
         return
       }
-      if (points.length === 1) event.preventDefault()
-      if (pan || !live) return
+      if (pinching) {
+        event.preventDefault()
+        return
+      }
+      if (!live) return
       const touch = Array.from(event.touches).find((item) => item.identifier === live!.id)
       if (!touch) return
-      touchLock.current = Date.now() + 1000
       const dx = touch.clientX - live.x
       const dy = touch.clientY - live.y
-      if (dx * dx + dy * dy <= TOUCH_SLOP * TOUCH_SLOP) return
-      live.moved = true
-      window.clearTimeout(timer)
-      setPressed(new Set())
+      if (!live.moved && dx * dx + dy * dy <= TOUCH_SLOP * TOUCH_SLOP) return
+      if (!live.moved) {
+        live.moved = true
+        window.clearTimeout(timer)
+        setSurprised(false)
+        setPressed(new Set())
+      }
+      event.preventDefault()
+      touchLock.current = Date.now() + 1000
+      const field = fieldOf()
+      if (field) {
+        field.scrollLeft += live.x - touch.clientX
+        field.scrollTop += live.y - touch.clientY
+      }
+      live.x = touch.clientX
+      live.y = touch.clientY
     }
 
     function onEnd(event: TouchEvent) {
       const points = fingersOnBoard(event)
-      if (points.length >= 2) {
-        pan = midpoint(points)
+      if (pinching) {
         event.preventDefault()
-        return
-      }
-      if (pan) {
-        pan = null
-        finishPress()
-        event.preventDefault()
+        if (points.length >= 2) {
+          rememberPinch(points)
+          return
+        }
+        if (points.length === 0) {
+          pinching = false
+          pinch = null
+          zoomApi.current.persistZoom(zoomRef.current)
+        }
         return
       }
       if (!live) return
       const touch = Array.from(event.changedTouches).find((item) => item.identifier === live!.id)
       if (!touch) return
-      event.preventDefault()
-      touchLock.current = Date.now() + 700
       const current = live
+      if (!(appleTouch && current.held)) event.preventDefault()
+      touchLock.current = Date.now() + 700
       finishPress()
-      if (current.moved || current.held || modalRef.current) return
+      if (current.held) {
+        window.setTimeout(() => {
+          flagHaptic = false
+        }, 400)
+      }
+      if (current.moved || current.held || current.index == null || modalRef.current) return
       const phaseNow = stateRef.current.phase
       if (phaseNow === 'generating') return
       const action = touchAction(cellAt(current.index), 'tap')
@@ -578,8 +643,26 @@ export function Game() {
     }
 
     function onCancel() {
-      pan = null
+      if (pinching) zoomApi.current.persistZoom(zoomRef.current)
+      pinching = false
+      pinch = null
+      flagHaptic = false
       finishPress()
+    }
+
+    function onClickCapture(event: MouseEvent) {
+      if (!(event.target instanceof Element) || !event.target.closest('.cell-hit')) return
+      if (flagHaptic) {
+        flagHaptic = false
+        event.stopPropagation()
+        return
+      }
+      event.preventDefault()
+      event.stopPropagation()
+    }
+
+    function onGesture(event: Event) {
+      event.preventDefault()
     }
 
     const field = fieldOf() ?? root
@@ -587,17 +670,33 @@ export function Game() {
     field.addEventListener('touchmove', onMove, { passive: false })
     field.addEventListener('touchend', onEnd, { passive: false })
     field.addEventListener('touchcancel', onCancel)
+    field.addEventListener('click', onClickCapture, true)
+    field.addEventListener('gesturestart', onGesture, { passive: false })
+    field.addEventListener('gesturechange', onGesture, { passive: false })
     return () => {
       window.clearTimeout(timer)
       field.removeEventListener('touchstart', onStart)
       field.removeEventListener('touchmove', onMove)
       field.removeEventListener('touchend', onEnd)
       field.removeEventListener('touchcancel', onCancel)
+      field.removeEventListener('click', onClickCapture, true)
+      field.removeEventListener('gesturestart', onGesture)
+      field.removeEventListener('gesturechange', onGesture)
     }
   }, [])
 
   return (
     <div className="app" data-theme="classic" style={{ ['--cell' as string]: `${cellSize}px` }}>
+      <input
+        id="ios-flag-switch"
+        className="ios-switch"
+        type="checkbox"
+        tabIndex={-1}
+        aria-hidden="true"
+        ref={(node) => {
+          node?.setAttribute('switch', '')
+        }}
+      />
       <div className="panel">
         <Header
           minesLeft={minesLeft}

@@ -218,6 +218,7 @@ button:focus-visible, input:focus-visible {
 .grid { display: grid; touch-action: none; }
 
 .cell {
+  position: relative;
   width: var(--cell);
   height: var(--cell);
   display: grid;
@@ -231,6 +232,25 @@ button:focus-visible, input:focus-visible {
   line-height: 1;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+.cell-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ios-switch {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .cell.open,
