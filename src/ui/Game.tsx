@@ -480,17 +480,19 @@ export function Game() {
     let live: { id: number; index: number | null; x: number; y: number; moved: boolean; held: boolean } | null = null
     let timer = 0
     let pinching = false
+    let pinchFrame = 0
     let pinch: {
       dist: number
       zoom: number
       key: string
       ox: number
       oy: number
-      anchorX: number
-      anchorY: number
+      scrollLeft: number
+      scrollTop: number
+      gridOffsetX: number
+      gridOffsetY: number
       visual: number
-      midX: number
-      midY: number
+      pending: [Touch, Touch] | null
     } | null = null
     // iOS Safari ignores navigator.vibrate. A real tap on a switch label is the tick it will play.
     let flagHaptic = false
@@ -560,8 +562,10 @@ export function Game() {
 
     function capturePinch(points: Touch[]) {
       const pair = pinchPair(points)
-      if (!pair) return null
+      const field = fieldOf()
+      if (!pair || !field) return null
       const rect = root.getBoundingClientRect()
+      const fieldRect = field.getBoundingClientRect()
       const midX = (pair[0].clientX + pair[1].clientX) / 2
       const midY = (pair[0].clientY + pair[1].clientY) / 2
       return {
@@ -570,64 +574,61 @@ export function Game() {
         key: pairKey(pair),
         ox: midX - rect.left,
         oy: midY - rect.top,
-        anchorX: midX,
-        anchorY: midY,
+        scrollLeft: field.scrollLeft,
+        scrollTop: field.scrollTop,
+        gridOffsetX: rect.left - fieldRect.left,
+        gridOffsetY: rect.top - fieldRect.top,
         visual: zoomRef.current,
-        midX,
-        midY,
+        pending: null,
       }
     }
 
-    function paintPinch(pair: [Touch, Touch]) {
+    function applyPinch(pair: [Touch, Touch]) {
       if (!pinch || pinch.dist <= 0 || pinch.zoom <= 0) return
+      const field = fieldOf()
+      const app = root.closest('.app')
+      if (!field || !(app instanceof HTMLElement)) return
       const visual = pinchVisualZoom(pinch.zoom, pinch.dist, pairDistance(pair), ZOOM_MIN, ZOOM_MAX)
       const ratio = visual / pinch.zoom
       const midX = (pair[0].clientX + pair[1].clientX) / 2
       const midY = (pair[0].clientY + pair[1].clientY) / 2
       pinch.visual = visual
-      pinch.midX = midX
-      pinch.midY = midY
-      root.style.willChange = 'transform'
-      root.style.transformOrigin = `${pinch.ox}px ${pinch.oy}px`
-      root.style.transform = `translate3d(${midX - pinch.anchorX}px, ${midY - pinch.anchorY}px, 0) scale(${ratio})`
+      app.style.setProperty('--cell', `${visual}px`)
+      const fieldRect = field.getBoundingClientRect()
+      field.scrollLeft = scrollAfterZoom(pinch.scrollLeft, pinch.gridOffsetX, pinch.ox, ratio, midX - fieldRect.left)
+      field.scrollTop = scrollAfterZoom(pinch.scrollTop, pinch.gridOffsetY, pinch.oy, ratio, midY - fieldRect.top)
     }
 
-    function applyZoom(next: number, originX: number, originY: number, anchorX: number, anchorY: number) {
-      const field = fieldOf()
-      const app = root.closest('.app')
-      if (!field || !(app instanceof HTMLElement)) return
-      const prev = zoomRef.current
-      if (next === prev || prev <= 0) return
-      const fieldRect = field.getBoundingClientRect()
-      const gridRect = root.getBoundingClientRect()
-      const ratio = next / prev
-      app.style.setProperty('--cell', `${next}px`)
-      void field.scrollWidth
-      field.scrollLeft = scrollAfterZoom(
-        field.scrollLeft,
-        gridRect.left - fieldRect.left,
-        originX,
-        ratio,
-        anchorX - fieldRect.left,
-      )
-      field.scrollTop = scrollAfterZoom(
-        field.scrollTop,
-        gridRect.top - fieldRect.top,
-        originY,
-        ratio,
-        anchorY - fieldRect.top,
-      )
-      zoomRef.current = next
-      zoomApi.current.setZoom(next)
+    function paintPinch(pair: [Touch, Touch]) {
+      if (!pinch) return
+      pinch.pending = pair
+      if (pinchFrame) return
+      pinchFrame = window.requestAnimationFrame(() => {
+        pinchFrame = 0
+        if (!pinch?.pending) return
+        const pair = pinch.pending
+        pinch.pending = null
+        applyPinch(pair)
+      })
     }
 
     function commitPinch() {
-      const current = pinch
+      if (pinchFrame) {
+        window.cancelAnimationFrame(pinchFrame)
+        pinchFrame = 0
+      }
+      if (pinch?.pending) {
+        const pair = pinch.pending
+        pinch.pending = null
+        applyPinch(pair)
+      }
+      const next = pinch ? Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, pinch.visual)) : zoomRef.current
       pinch = null
       clearPinchTransform()
-      if (!current) return
-      const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(current.visual)))
-      applyZoom(next, current.ox, current.oy, current.midX, current.midY)
+      if (Math.abs(next - zoomRef.current) > 0.05) {
+        zoomRef.current = next
+        zoomApi.current.setZoom(next)
+      }
       zoomApi.current.persistZoom(zoomRef.current)
     }
 
@@ -739,9 +740,8 @@ export function Game() {
     }
 
     function onCancel() {
-      clearPinchTransform()
+      commitPinch()
       pinching = false
-      pinch = null
       flagHaptic = false
       finishPress()
     }
@@ -771,6 +771,7 @@ export function Game() {
     field.addEventListener('gesturechange', onGesture, { passive: false })
     return () => {
       window.clearTimeout(timer)
+      if (pinchFrame) window.cancelAnimationFrame(pinchFrame)
       field.removeEventListener('touchstart', onStart)
       field.removeEventListener('touchmove', onMove)
       field.removeEventListener('touchend', onEnd)
