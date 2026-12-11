@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { scrollKeepingPoint, zoomFromPinch } from './pinch'
+import { pinchVisualZoom, scrollAfterZoom, scrollKeepingPoint, zoomFromPinch } from './pinch'
 
 describe('pinch zoom', () => {
   it('scales the cell size with the finger distance', () => {
@@ -14,5 +14,11 @@ describe('pinch zoom', () => {
 
   it('keeps the pinched point in the same place', () => {
     expect(scrollKeepingPoint(100, 50, 2)).toBe(250)
+    expect(scrollAfterZoom(0, 6, 100, 2, 106)).toBe(100)
+  })
+
+  it('follows the fingers smoothly before the size snaps', () => {
+    expect(pinchVisualZoom(28, 100, 150, 16, 64)).toBe(42)
+    expect(pinchVisualZoom(40, 100, 200, 16, 64)).toBe(64)
   })
 })

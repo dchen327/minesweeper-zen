@@ -1,3 +1,15 @@
+/** Unrounded size while the fingers are still moving. */
+export function pinchVisualZoom(
+  startZoom: number,
+  startDist: number,
+  dist: number,
+  min: number,
+  max: number,
+): number {
+  if (!(startDist > 0) || !(dist > 0)) return startZoom
+  return Math.min(max, Math.max(min, startZoom * (dist / startDist)))
+}
+
 export function zoomFromPinch(
   startZoom: number,
   startDist: number,
@@ -13,4 +25,15 @@ export function zoomFromPinch(
 /** Keep the board point under a finger still while the cell size changes. */
 export function scrollKeepingPoint(scroll: number, local: number, ratio: number): number {
   return (scroll + local) * ratio - local
+}
+
+/** Scroll so a point on the grid stays under the finger after the cells scale. */
+export function scrollAfterZoom(
+  scroll: number,
+  gridOffset: number,
+  origin: number,
+  ratio: number,
+  anchor: number,
+): number {
+  return scroll + gridOffset + origin * ratio - anchor
 }
