@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type
 import { flagCount, neighborTable } from '../engine/board'
 import type { GenerateRequest, GenerateResult } from '../engine/generator'
 import type { TrainingResult } from '../engine/generator.worker'
-import { spaceAction, touchAction } from '../engine/input'
+import { spaceAction, touchAction, touchAim } from '../engine/input'
 import { placeMines } from '../engine/placement'
 import { mulberry32, randomSeed } from '../engine/rng'
 import { configFromPreset, type PresetName } from '../presets'
@@ -632,6 +632,17 @@ export function Game() {
       zoomApi.current.persistZoom(zoomRef.current)
     }
 
+    function indexFromTouch(touch: Touch): number | null {
+      const aim = touchAim(touch.clientX, touch.clientY)
+      const aimed = document.elementFromPoint(aim.x, aim.y)
+      const field = fieldOf()
+      if (aimed instanceof Element && field?.contains(aimed)) {
+        const index = indexFrom(aimed)
+        if (index != null) return index
+      }
+      return indexFrom(touch.target)
+    }
+
     function onStart(event: TouchEvent) {
       if (modalRef.current) return
       const points = fingersOnBoard(event)
@@ -644,7 +655,7 @@ export function Game() {
       }
       if (pinching || live || points.length !== 1) return
       const touch = points[0]!
-      const index = indexFrom(touch.target)
+      const index = indexFromTouch(touch)
       touchLock.current = Date.now() + 1000
       live = { id: touch.identifier, index, x: touch.clientX, y: touch.clientY, moved: false, held: false }
       if (index == null) return
