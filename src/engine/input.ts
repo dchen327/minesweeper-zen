@@ -15,13 +15,6 @@ export function spaceAction(cell: HoverCell | null, repeat: boolean): 'flag' | '
   return 'chord'
 }
 
-/** A fingertip lands below the cell you are looking at. Aim this far above the contact. */
-export const TOUCH_AIM_LIFT = 8
-
-export function touchAim(x: number, y: number): { x: number; y: number } {
-  return { x, y: y - TOUCH_AIM_LIFT }
-}
-
 export type TouchCell = {
   revealed: boolean
   flagged: boolean

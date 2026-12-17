@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { spaceAction, touchAction, touchAim } from './input'
+import { spaceAction, touchAction } from './input'
 
 describe('space', () => {
   it('flags a hidden cell', () => {
@@ -15,12 +15,6 @@ describe('space', () => {
     expect(spaceAction({ revealed: false, count: 0 }, true)).toBe('none')
     expect(spaceAction({ revealed: true, count: 3 }, true)).toBe('none')
     expect(spaceAction(null, false)).toBe('none')
-  })
-})
-
-describe('touch aim', () => {
-  it('picks the point a fingertip-width above the contact', () => {
-    expect(touchAim(40, 80)).toEqual({ x: 40, y: 72 })
   })
 })
 
