@@ -15,6 +15,9 @@ type Props = {
   gridRef: Ref<HTMLDivElement>
   solved: boolean
   onNext: () => void
+  pattern: ReadonlySet<number>
+  undo: boolean
+  onUndo: () => void
 }
 
 export function Board({
@@ -30,6 +33,9 @@ export function Board({
   gridRef,
   solved,
   onNext,
+  pattern,
+  undo,
+  onUndo,
 }: Props) {
   const total = width * height
   const cells = []
@@ -50,6 +56,7 @@ export function Board({
         exploded={lost && board!.hit === index}
         wrong={lost && flagged && !mine}
         lost={lost}
+        pattern={pattern.has(index)}
       />,
     )
   }
@@ -70,6 +77,11 @@ export function Board({
       >
         {cells}
       </div>
+      {undo && (
+        <button type="button" className="undo-mid" onClick={onUndo}>
+          Undo
+        </button>
+      )}
       {solved && (
         <div className="solved" role="status">
           <div className="solved-card">

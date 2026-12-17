@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Counter } from './Counter'
 import { Face, type Mood } from './Face'
-import { GearIcon } from './icons'
+import { GearIcon, LightbulbIcon } from './icons'
 
 type Props = {
   minesLeft: number
@@ -13,6 +13,8 @@ type Props = {
   onNewGame: () => void
   onFacePress: (pressed: boolean) => void
   onToggleSettings: () => void
+  canHint: boolean
+  onHint: () => void
 }
 
 export function Header({
@@ -25,6 +27,8 @@ export function Header({
   onNewGame,
   onFacePress,
   onToggleSettings,
+  canHint,
+  onHint,
 }: Props) {
   return (
     <div className="header well">
@@ -41,6 +45,9 @@ export function Header({
           <GearIcon />
         </button>
         <Face mood={mood} onClick={onNewGame} onPressChange={onFacePress} />
+        <button type="button" className="hint" aria-label="Hint" title="Hint" disabled={!canHint} onClick={onHint}>
+          <LightbulbIcon />
+        </button>
       </div>
       <Timer startedAt={startedAt} endedAt={endedAt} running={running} />
     </div>

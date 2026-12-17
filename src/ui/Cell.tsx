@@ -11,18 +11,22 @@ type Props = {
   exploded: boolean
   wrong: boolean
   lost: boolean
+  pattern: boolean
 }
 
 function label(props: Props): string {
   if (props.exploded || (props.lost && props.mine && !props.flagged)) return 'Mine'
   if (props.wrong) return 'Wrong flag'
   if (props.flagged) return 'Flag'
-  if (props.revealed) return props.count === 0 ? 'Empty' : String(props.count)
+  if (props.revealed) {
+    const name = props.count === 0 ? 'Empty' : String(props.count)
+    return props.pattern ? `${name}, highlighted` : name
+  }
   return 'Hidden'
 }
 
 export const Cell = memo(function Cell(props: Props) {
-  const { index, revealed, flagged, pressed, count, exploded, wrong } = props
+  const { index, revealed, flagged, pressed, count, exploded, wrong, pattern } = props
   const showFlag = flagged && !wrong
   const showMine = exploded || wrong || (props.lost && props.mine && !flagged)
   const open = revealed
@@ -33,6 +37,7 @@ export const Cell = memo(function Cell(props: Props) {
     down ? 'down' : '',
     exploded ? 'exploded' : '',
     open && count > 0 ? `n${count}` : '',
+    pattern ? 'pattern' : '',
   ]
     .filter(Boolean)
     .join(' ')

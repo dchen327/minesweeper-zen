@@ -109,11 +109,13 @@ button:focus-visible, input:focus-visible {
 .header-center {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
 }
 
 .face,
-.gear {
+.gear,
+.hint {
   width: 48px;
   height: 48px;
   padding: 4px;
@@ -126,12 +128,41 @@ button:focus-visible, input:focus-visible {
 
 .face:active,
 .gear:active,
-.gear[aria-expanded='true'] {
+.gear[aria-expanded='true'],
+.hint:active:not(:disabled) {
   border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
 }
 
+.hint:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .face-art,
-.gear svg { width: 100%; height: 100%; display: block; }
+.gear svg,
+.hint svg { width: 100%; height: 100%; display: block; }
+
+.undo-mid {
+  position: fixed;
+  z-index: 4;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  height: 44px;
+  padding: 0 18px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  color: #1c1c1c;
+  background: var(--panel);
+  border: 3px solid;
+  border-color: var(--bevel-light) var(--bevel-dark) var(--bevel-dark) var(--bevel-light);
+  box-shadow: 0 10px 28px rgba(20, 32, 48, 0.32);
+  cursor: pointer;
+}
+
+.undo-mid:active {
+  border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
+}
 
 .settings {
   display: flex;
@@ -261,6 +292,12 @@ button:focus-visible, input:focus-visible {
 }
 
 .cell.exploded { background: #ff2a2a; }
+
+.cell.pattern {
+  background: #ffe56a;
+  box-shadow: inset 0 0 0 3px #e2a100;
+  z-index: 1;
+}
 
 .n1 { color: var(--n1); }
 .n2 { color: var(--n2); }

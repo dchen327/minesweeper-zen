@@ -847,6 +847,127 @@ function nextStep(
   return null
 }
 
+type Sourced = { cells: number[]; k: number; sources: number[] }
+
+/**
+ * Revealed numbers that force the next move. The cells they force stay hidden,
+ * so the hint shows where to look and not what to click.
+ */
+export function patternHint(board: Board): number[] {
+  const table = neighborTable(board.width, board.height)
+  const sourced = sourcedConstraints(board, table)
+  if (sourced === 'inconsistent') return []
+
+  const trivial = smallestTrivial(sourced)
+  if (trivial) return trivial
+
+  const paired = smallestPair(sourced)
+  if (paired === 'inconsistent') return []
+  if (paired) return paired
+
+  const counted = deduceFrontier(board, board.revealed, board.flagged, table)
+  if (counted === 'inconsistent') return []
+  const forced = [...counted.safe, ...counted.mine]
+  if (forced.length === 0) return []
+  return numbersAround(board, forced, table)
+}
+
+function sourcedConstraints(board: Board, table: number[][]): Sourced[] | 'inconsistent' {
+  const constraints: Sourced[] = []
+  for (let i = 0; i < board.revealed.length; i++) {
+    if (!board.revealed[i]) continue
+    const cells: number[] = []
+    let k = board.counts[i]!
+    for (const n of table[i]!) {
+      if (board.flagged[n]) k--
+      else if (!board.revealed[n]) cells.push(n)
+    }
+    if (k < 0 || k > cells.length) return 'inconsistent'
+    if (cells.length === 0) continue
+    cells.sort((a, b) => a - b)
+    constraints.push({ cells, k, sources: [i] })
+  }
+  return constraints
+}
+
+function smallestTrivial(constraints: Sourced[]): number[] | null {
+  let best: number[] | null = null
+  for (const constraint of constraints) {
+    if (constraint.k !== 0 && constraint.k !== constraint.cells.length) continue
+    best = prefer(constraint.sources, best)
+  }
+  return best
+}
+
+function smallestPair(base: Sourced[]): number[] | null | 'inconsistent' {
+  const all = base
+    .filter((constraint) => constraint.k > 0 && constraint.k < constraint.cells.length)
+    .map((constraint) => ({ ...constraint, sources: [...constraint.sources] }))
+  const keys = new Set(all.map(constraintKey))
+  let best: number[] | null = null
+
+  for (let i = 0; i < all.length; i++) {
+    for (let j = 0; j < all.length; j++) {
+      if (i === j) continue
+      const a = all[i]!
+      const b = all[j]!
+      if (a.cells.length > b.cells.length) continue
+      if (!isSubset(a.cells, b.cells)) continue
+      if (a.cells.length === b.cells.length) {
+        if (a.k !== b.k) return 'inconsistent'
+        continue
+      }
+      const diffK = b.k - a.k
+      const diff = difference(b.cells, a.cells)
+      if (diffK < 0 || diffK > diff.length) return 'inconsistent'
+      if (diffK === 0 || diffK === diff.length) {
+        best = prefer([...a.sources, ...b.sources], best)
+        continue
+      }
+      if (all.length >= DERIVED_CAP) continue
+      const derived = {
+        cells: diff,
+        k: diffK,
+        sources: [...new Set([...a.sources, ...b.sources])],
+      }
+      const key = constraintKey(derived)
+      if (keys.has(key)) continue
+      keys.add(key)
+      all.push(derived)
+    }
+  }
+  return best
+}
+
+function numbersAround(board: Board, forced: number[], table: number[][]): number[] {
+  const near = new Set<number>()
+  for (const cell of forced) {
+    for (const n of table[cell]!) if (board.revealed[n]) near.add(n)
+  }
+  if (near.size > 0) return [...near].sort((a, b) => a - b)
+  const edge: number[] = []
+  for (let i = 0; i < board.revealed.length; i++) {
+    if (!board.revealed[i]) continue
+    for (const n of table[i]!) {
+      if (!board.revealed[n] && !board.flagged[n]) {
+        edge.push(i)
+        break
+      }
+    }
+  }
+  return edge
+}
+
+function prefer(sources: number[], best: number[] | null): number[] {
+  const sorted = [...new Set(sources)].sort((a, b) => a - b)
+  if (!best || sorted.length < best.length) return sorted
+  if (sorted.length > best.length) return best
+  for (let i = 0; i < sorted.length; i++) {
+    if (sorted[i] !== best[i]) return sorted[i]! < best[i]! ? sorted : best
+  }
+  return best
+}
+
 function countIsPossible(count: number, others: Uint8Array, remaining: number, interior: number): boolean {
   const need = remaining - count
   if (need < 0) return false

@@ -63,6 +63,18 @@ describe('saved game', () => {
     expect(restoreGame({ width: 9 }, 3_000)).toBeNull()
   })
 
+  it('restores the move before a death so undo still works', () => {
+    const state = playing()
+    const died = reducer(state, { type: 'reveal', index: 70, now: 9_000 })
+    const restored = restoreGame(snapshotGame(died, 30_000), 40_000)
+    expect(restored!.phase).toBe('lost')
+    const back = reducer(restored!, { type: 'undo' })
+    expect(back.phase).toBe('playing')
+    expect(back.board!.hit).toBe(-1)
+    expect(back.board!.revealed).toEqual(state.board!.revealed)
+    expect(back.endedAt).toBeNull()
+  })
+
   it('round-trips through storage and drops a board that has not started', () => {
     const store = memory()
     writeGame(playing(), store, 4_000)

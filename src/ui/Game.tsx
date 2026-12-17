@@ -3,6 +3,7 @@ import { flagCount, neighborTable } from '../engine/board'
 import type { GenerateRequest, GenerateResult } from '../engine/generator'
 import type { TrainingResult } from '../engine/generator.worker'
 import { spaceAction, touchAction, touchAim } from '../engine/input'
+import { patternHint } from '../engine/solver'
 import { placeMines } from '../engine/placement'
 import { mulberry32, randomSeed } from '../engine/rng'
 import { configFromPreset, type PresetName } from '../presets'
@@ -41,6 +42,7 @@ export function Game() {
   const [surprised, setSurprised] = useState(false)
   const [pressed, setPressed] = useState<ReadonlySet<number>>(() => new Set())
   const [showWait, setShowWait] = useState(false)
+  const [pattern, setPattern] = useState<ReadonlySet<number>>(() => new Set())
 
   const stateRef = useRef(state)
   stateRef.current = state
@@ -86,6 +88,10 @@ export function Game() {
   }, [state])
 
   useEffect(() => {
+    setPattern(new Set())
+  }, [board])
+
+  useEffect(() => {
     if (!resumed.current) {
       if (trainingRef.current) dealTraining()
       return
@@ -119,6 +125,31 @@ export function Game() {
   }, [])
 
   const drillSolved = training && phase === 'won'
+  const canUndo = phase === 'lost' && state.previous != null
+
+  useLayoutEffect(() => {
+    if (!canUndo) return
+    const grid = gridRef.current
+    const field = grid?.closest('.field')
+    const button = field?.querySelector(':scope > .undo-mid')
+    if (!(field instanceof HTMLElement) || !(button instanceof HTMLElement)) return
+    const pin = () => {
+      const box = field.getBoundingClientRect()
+      button.style.left = `${box.left + box.width / 2}px`
+      button.style.top = `${box.top + box.height / 2}px`
+    }
+    pin()
+    const observer = new ResizeObserver(pin)
+    observer.observe(field)
+    if (field.parentElement) observer.observe(field.parentElement)
+    window.addEventListener('resize', pin)
+    field.addEventListener('scroll', pin, { passive: true })
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', pin)
+      field.removeEventListener('scroll', pin)
+    }
+  }, [canUndo])
 
   useLayoutEffect(() => {
     if (!drillSolved) return
@@ -166,6 +197,11 @@ export function Game() {
       if (isTyping(event.target)) return
       if (event.key === 'Escape') {
         setSettingsOpen(false)
+        return
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+        event.preventDefault()
+        dispatch({ type: 'undo' })
         return
       }
       if (event.key === 'F2') {
@@ -319,6 +355,12 @@ export function Game() {
     const token = ++tokenRef.current
     dispatch({ type: 'begin', index })
     runGenerate(token, index, randomSeed(), 0)
+  }
+
+  function showPattern() {
+    const current = stateRef.current
+    if (current.phase !== 'playing' || !current.board) return
+    setPattern(new Set(patternHint(current.board)))
   }
 
   function doReveal(index: number) {
@@ -645,6 +687,7 @@ export function Game() {
 
     function onStart(event: TouchEvent) {
       if (modalRef.current) return
+      if (event.target instanceof Element && event.target.closest('.undo-mid')) return
       const points = fingersOnBoard(event)
       if (points.length >= 2) {
         event.preventDefault()
@@ -816,6 +859,8 @@ export function Game() {
           onNewGame={() => newGame()}
           onFacePress={setFaceDown}
           onToggleSettings={() => setSettingsOpen((open) => !open)}
+          canHint={phase === 'playing' && board != null}
+          onHint={showPattern}
         />
         {settingsOpen && (
           <SettingsTray
@@ -854,6 +899,9 @@ export function Game() {
           gridRef={gridRef}
           solved={drillSolved}
           onNext={() => newGame()}
+          pattern={pattern}
+          undo={canUndo}
+          onUndo={() => dispatch({ type: 'undo' })}
         />
       </div>
 

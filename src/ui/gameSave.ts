@@ -19,6 +19,14 @@ type StoredGame = {
   flagged: number[]
   drillSafe: number[] | null
   drillMine: number[] | null
+  previous: StoredPrevious | null
+}
+
+type StoredPrevious = {
+  status: Status
+  hit: number
+  revealed: number[]
+  flagged: number[]
 }
 
 export function snapshotGame(state: GameState, now: number): StoredGame | null {
@@ -39,6 +47,19 @@ export function snapshotGame(state: GameState, now: number): StoredGame | null {
     flagged: [...board.flagged],
     drillSafe: state.drill ? [...state.drill.safe] : null,
     drillMine: state.drill ? [...state.drill.mine] : null,
+    previous: storedPrevious(state),
+  }
+}
+
+function storedPrevious(state: GameState): StoredPrevious | null {
+  const previous = state.previous
+  if (!previous?.board) return null
+  if (previous.phase !== 'playing' && previous.phase !== 'won' && previous.phase !== 'lost') return null
+  return {
+    status: previous.phase,
+    hit: previous.phase === 'lost' ? previous.board.hit : -1,
+    revealed: [...previous.board.revealed],
+    flagged: [...previous.board.flagged],
   }
 }
 
@@ -64,6 +85,8 @@ export function restoreGame(value: unknown, now: number): GameState | null {
   const drill = stored.training ? readDrill(stored.drillSafe, stored.drillMine, total) : null
   if (stored.training && !drill) return null
   const board = createBoard(stored.width, stored.height, mine)
+  const startedAt = stored.training ? null : now - stored.elapsed
+  const endedAt = stored.status === 'playing' || stored.training ? null : now
   return {
     config: { width: stored.width, height: stored.height, mines: stored.mines, preset },
     phase: stored.status,
@@ -74,11 +97,27 @@ export function restoreGame(value: unknown, now: number): GameState | null {
       status: stored.status,
       hit: stored.status === 'lost' ? stored.hit : -1,
     },
-    startedAt: stored.training ? null : now - stored.elapsed,
-    endedAt: stored.status === 'playing' || stored.training ? null : now,
+    startedAt,
+    endedAt,
     pendingClick: null,
     failure: false,
     drill,
+    previous: readPrevious(stored.previous, board, startedAt),
+  }
+}
+
+function readPrevious(stored: StoredPrevious | null, board: ReturnType<typeof createBoard>, startedAt: number | null) {
+  if (!stored || stored.status !== 'playing') return null
+  const revealed = bits(stored.revealed, board.mines.length)
+  const flagged = bits(stored.flagged, board.mines.length)
+  if (!revealed || !flagged) return null
+  if ([...revealed].some((open, index) => open && board.mines[index])) return null
+  for (let i = 0; i < revealed.length; i++) if (revealed[i]) flagged[i] = 0
+  return {
+    phase: 'playing' as const,
+    startedAt,
+    endedAt: null,
+    board: { ...board, revealed, flagged, status: 'playing' as const, hit: -1 },
   }
 }
 
@@ -113,6 +152,20 @@ function readStored(value: unknown): StoredGame | null {
     flagged: record.flagged,
     drillSafe: Array.isArray(record.drillSafe) ? record.drillSafe : null,
     drillMine: Array.isArray(record.drillMine) ? record.drillMine : null,
+    previous: readStoredPrevious(record.previous),
+  }
+}
+
+function readStoredPrevious(value: unknown): StoredPrevious | null {
+  if (!value || typeof value !== 'object') return null
+  const record = value as Partial<StoredPrevious>
+  if (record.status !== 'playing' && record.status !== 'won' && record.status !== 'lost') return null
+  if (typeof record.hit !== 'number' || !Array.isArray(record.revealed) || !Array.isArray(record.flagged)) return null
+  return {
+    status: record.status,
+    hit: record.hit,
+    revealed: record.revealed,
+    flagged: record.flagged,
   }
 }
 

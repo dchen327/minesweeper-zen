@@ -30,6 +30,37 @@ export function GearIcon() {
   )
 }
 
+export function UndoIcon() {
+  return (
+    <svg viewBox="0 0 32 32" aria-hidden>
+      <path
+        fill="none"
+        stroke="#2a2a2a"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M8 13h11.5a6.5 6.5 0 0 1 0 13H16"
+      />
+      <path fill="#2a2a2a" d="M8 6.5 3.2 13 8 19.5V6.5z" />
+    </svg>
+  )
+}
+
+export function LightbulbIcon() {
+  return (
+    <svg viewBox="0 0 32 32" aria-hidden>
+      <path
+        fill="#f5c518"
+        stroke="#2a2a2a"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+        d="M16 4.2a7.6 7.6 0 0 1 4.4 13.8c-.7.6-1.1 1.3-1.3 2.2H12.9c-.2-.9-.6-1.6-1.3-2.2A7.6 7.6 0 0 1 16 4.2z"
+      />
+      <path stroke="#2a2a2a" strokeWidth="1.6" strokeLinecap="round" d="M13.2 22.6h5.6M13.8 24.8h4.4M14.5 27h3" />
+    </svg>
+  )
+}
+
 export function FlagIcon() {
   return (
     <svg className="icon" viewBox="0 0 32 32" aria-hidden>

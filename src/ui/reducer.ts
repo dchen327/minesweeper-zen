@@ -16,7 +16,11 @@ export type GameState = {
   failure: boolean
   /** Set during training. The round ends when these cells are resolved. */
   drill: Drill | null
+  /** The position before the latest move, so one accidental death can be taken back. */
+  previous: History | null
 }
+
+type History = Pick<GameState, 'board' | 'phase' | 'startedAt' | 'endedAt'>
 
 export type Action =
   | { type: 'new'; config: Config }
@@ -35,6 +39,7 @@ export type Action =
   | { type: 'reveal'; index: number; now: number }
   | { type: 'flag'; index: number; now: number }
   | { type: 'chord'; index: number; now: number }
+  | { type: 'undo' }
   | { type: 'pause'; ms: number }
 
 export function initialState(config: Config): GameState {
@@ -47,6 +52,7 @@ export function initialState(config: Config): GameState {
     pendingClick: null,
     failure: false,
     drill: null,
+    previous: null,
   }
 }
 
@@ -77,11 +83,16 @@ export function reducer(state: GameState, action: Action): GameState {
         endedAt: state.endedAt == null ? null : state.endedAt + action.ms,
       }
     }
+    case 'undo': {
+      if (!state.previous) return state
+      if (state.phase !== 'lost') return state
+      return { ...state, ...state.previous, previous: null }
+    }
     case 'flag': {
       if (state.phase !== 'playing' || !state.board) return state
       const board = toggleFlag(state.board, action.index)
       if (board === state.board) return state
-      return afterMove(state, board, action.now)
+      return remember(state, afterMove(state, board, action.now))
     }
     case 'reveal':
     case 'chord': {
@@ -91,7 +102,7 @@ export function reducer(state: GameState, action: Action): GameState {
           ? revealCell(state.board, action.index)
           : chord(state.board, action.index)
       if (board === state.board) return state
-      return afterMove(state, board, action.now)
+      return remember(state, afterMove(state, board, action.now))
     }
     default:
       return state
@@ -116,6 +127,7 @@ function resume(
     startedAt: null,
     endedAt: null,
     drill,
+    previous: null,
   }
 }
 
@@ -127,6 +139,18 @@ function start(state: GameState, mines: Uint8Array, now: number): GameState {
     board,
     now,
   )
+}
+
+function remember(state: GameState, next: GameState): GameState {
+  return {
+    ...next,
+    previous: {
+      board: state.board,
+      phase: state.phase,
+      startedAt: state.startedAt,
+      endedAt: state.endedAt,
+    },
+  }
 }
 
 function afterMove(state: GameState, board: Board, now: number): GameState {
