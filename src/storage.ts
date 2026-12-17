@@ -1,5 +1,5 @@
 import { validSize } from './engine/placement'
-import { presetOf, type Config, type PresetName } from './presets'
+import { configFromPreset, presetOf, type Config, type PresetName } from './presets'
 
 const KEY = 'minesweeper-zen.v1'
 
@@ -19,7 +19,7 @@ export function defaultSave(): SaveData {
   return {
     zoom: 28,
     best: { beginner: null, intermediate: null, expert: null },
-    last: { width: 9, height: 9, mines: 10, preset: 'beginner' },
+    last: configFromPreset('intermediate'),
     training: false,
   }
 }
