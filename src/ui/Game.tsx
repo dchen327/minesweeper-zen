@@ -4,7 +4,7 @@ import type { GenerateRequest, GenerateResult } from '../engine/generator'
 import type { TrainingRequest, TrainingResult } from '../engine/generator.worker'
 import type { TrainingSize } from '../engine/training'
 import { spaceAction, touchAction } from '../engine/input'
-import { patternHint } from '../engine/solver'
+import { safeHint } from '../engine/solver'
 import { placeMines } from '../engine/placement'
 import { mulberry32, randomSeed } from '../engine/rng'
 import { configFromPreset, type PresetName } from '../presets'
@@ -419,7 +419,7 @@ export function Game() {
   function showPattern() {
     const current = stateRef.current
     if (current.phase !== 'playing' || !current.board) return
-    setPattern(new Set(patternHint(current.board)))
+    setPattern(new Set(safeHint(current.board)))
   }
 
   function doReveal(index: number) {
