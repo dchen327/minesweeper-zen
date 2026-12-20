@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { flagCount, neighborTable } from '../engine/board'
 import type { GenerateRequest, GenerateResult } from '../engine/generator'
-import type { TrainingResult } from '../engine/generator.worker'
+import type { TrainingRequest, TrainingResult } from '../engine/generator.worker'
+import type { TrainingSize } from '../engine/training'
 import { spaceAction, touchAction } from '../engine/input'
 import { patternHint } from '../engine/solver'
 import { placeMines } from '../engine/placement'
@@ -19,6 +20,12 @@ import type { Mood } from './Face'
 
 const LONG_PRESS_MS = 450
 const TOUCH_SLOP = 12
+const TRAINING_BUDGET_MS = 1500
+
+/** Training plays at Expert size when Expert was the last board picked, otherwise Intermediate. */
+function trainingSizeOf(save: SaveData): TrainingSize {
+  return save.last.preset === 'expert' ? 'expert' : 'intermediate'
+}
 
 export function Game() {
   const saved = useRef(loadSave())
@@ -26,7 +33,7 @@ export function Game() {
   const [state, dispatch] = useReducer(reducer, undefined, () => {
     if (resumed.current) return resumed.current
     return saved.current.training
-      ? { ...initialState(configFromPreset('intermediate')), phase: 'generating' as const }
+      ? { ...initialState(configFromPreset(trainingSizeOf(saved.current))), phase: 'generating' as const }
       : initialState(saved.current.last)
   })
   const [zoom, setZoom] = useState(saved.current.zoom)
@@ -49,6 +56,7 @@ export function Game() {
   const saveRef = useRef<SaveData>(saved.current)
   const tokenRef = useRef(0)
   const workerRef = useRef<Worker | null>(null)
+  const prefetchRef = useRef<{ size: TrainingSize; worker: Worker | null; result: TrainingResult | null } | null>(null)
   const hoverRef = useRef<number | null>(null)
   const gridRef = useRef<HTMLDivElement>(null)
   const touchLock = useRef(0)
@@ -98,6 +106,7 @@ export function Game() {
     }
     const trainingOn = resumed.current.drill != null
     if (trainingOn !== saved.current.training) persist({ training: trainingOn })
+    if (trainingOn) prefetchTraining(trainingSizeOf(saveRef.current))
   }, [])
 
   useEffect(() => {
@@ -279,37 +288,84 @@ export function Game() {
     dispatch({ type: 'new', config: next })
   }
 
+  function requestTraining(size: TrainingSize, onResult: (result: TrainingResult) => void): Worker {
+    const worker = new Worker(new URL('../engine/generator.worker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = (event: MessageEvent<TrainingResult>) => onResult(event.data)
+    const request: TrainingRequest = { kind: 'training', seed: randomSeed(), budgetMs: TRAINING_BUDGET_MS, size }
+    worker.postMessage(request)
+    return worker
+  }
+
+  /** The next board is searched while this one is played, so Next does not wait. */
+  function prefetchTraining(size: TrainingSize) {
+    stopPrefetch()
+    const slot: { size: TrainingSize; worker: Worker | null; result: TrainingResult | null } = {
+      size,
+      worker: null,
+      result: null,
+    }
+    slot.worker = requestTraining(size, (result) => {
+      slot.result = result
+      slot.worker?.terminate()
+      slot.worker = null
+    })
+    prefetchRef.current = slot
+  }
+
+  function stopPrefetch() {
+    prefetchRef.current?.worker?.terminate()
+    prefetchRef.current = null
+  }
+
+  function takeTraining(token: number, size: TrainingSize, result: TrainingResult) {
+    if (token !== tokenRef.current) return
+    workerRef.current?.terminate()
+    workerRef.current = null
+    if (!result.ok) {
+      dispatch({ type: 'failed' })
+      return
+    }
+    dispatch({
+      type: 'dealt',
+      mines: result.mines,
+      revealed: result.revealed,
+      flagged: result.flagged,
+      goalSafe: result.goalSafe,
+      goalMine: result.goalMine,
+    })
+    prefetchTraining(size)
+  }
+
   function dealTraining() {
     const token = ++tokenRef.current
     workerRef.current?.terminate()
+    workerRef.current = null
     scored.current = null
     setNewBest(null)
     clearGesture()
-    dispatch({ type: 'search', config: configFromPreset('intermediate') })
-    const worker = new Worker(new URL('../engine/generator.worker.ts', import.meta.url), { type: 'module' })
-    workerRef.current = worker
-    worker.onmessage = (event: MessageEvent<TrainingResult>) => {
-      if (token !== tokenRef.current) return
-      if (!event.data.ok) {
-        dispatch({ type: 'failed' })
-        return
-      }
-      dispatch({
-        type: 'dealt',
-        mines: event.data.mines,
-        revealed: event.data.revealed,
-        flagged: event.data.flagged,
-        goalSafe: event.data.goalSafe,
-        goalMine: event.data.goalMine,
-      })
+    const size = trainingSizeOf(saveRef.current)
+    dispatch({ type: 'search', config: configFromPreset(size) })
+    const ready = prefetchRef.current
+    if (ready && ready.size === size && ready.result?.ok) {
+      prefetchRef.current = null
+      takeTraining(token, size, ready.result)
+      return
     }
-    worker.postMessage({ kind: 'training', seed: randomSeed(), budgetMs: 2000 })
+    if (ready && ready.size === size && ready.worker) {
+      prefetchRef.current = null
+      workerRef.current = ready.worker
+      ready.worker.onmessage = (event: MessageEvent<TrainingResult>) => takeTraining(token, size, event.data)
+      return
+    }
+    stopPrefetch()
+    workerRef.current = requestTraining(size, (result) => takeTraining(token, size, result))
   }
 
   function choosePreset(name: PresetName) {
     const next = configFromPreset(name)
     trainingRef.current = false
     setTraining(false)
+    stopPrefetch()
     persist({ last: next, training: false })
     newGame(next)
   }
@@ -320,7 +376,10 @@ export function Game() {
     setTraining(next)
     persist({ training: next })
     if (next) dealTraining()
-    else newGame(saveRef.current.last)
+    else {
+      stopPrefetch()
+      newGame(saveRef.current.last)
+    }
   }
 
   function runGenerate(token: number, index: number, seed: number, attempt: number) {
@@ -676,7 +735,7 @@ export function Game() {
 
     function onStart(event: TouchEvent) {
       if (modalRef.current) return
-      if (event.target instanceof Element && event.target.closest('.undo-mid')) return
+      if (event.target instanceof Element && event.target.closest('.undo-mid, .solved')) return
       const points = fingersOnBoard(event)
       if (points.length >= 2) {
         event.preventDefault()
@@ -870,7 +929,6 @@ export function Game() {
             }}
           />
         )}
-        {training && <p className="banner training">Training</p>}
         {newBest != null && phase === 'won' && <p className="banner">New best · {newBest}s</p>}
         <Board
           width={config.width}

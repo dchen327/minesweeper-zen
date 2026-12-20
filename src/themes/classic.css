@@ -334,8 +334,6 @@ button:focus-visible, input:focus-visible {
   text-align: center;
 }
 
-.banner.training { color: #1c1c1c; }
-
 .solved {
   position: fixed;
   z-index: 4;

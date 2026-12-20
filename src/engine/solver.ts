@@ -512,178 +512,6 @@ function reachableSums(components: Component[], skip: number, remaining: number)
   return sums
 }
 
-export type TrainingLesson = 'pattern' | 'count'
-
-export type TrainingPosition = {
-  revealed: Uint8Array
-  flagged: Uint8Array
-  lesson: TrainingLesson
-  /** Hidden cells this deduction proves safe. The drill is these, not the rest of the board. */
-  goalSafe: Uint8Array
-  /** Hidden cells this deduction proves are mines. */
-  goalMine: Uint8Array
-}
-
-function goalMasks(cellCount: number, step: { safe: number[]; mine: number[] }) {
-  const goalSafe = new Uint8Array(cellCount)
-  const goalMine = new Uint8Array(cellCount)
-  for (const index of step.safe) goalSafe[index] = 1
-  for (const index of step.mine) goalMine[index] = 1
-  return { goalSafe, goalMine }
-}
-
-const MIN_GOALS = 3
-const MAX_GOALS = 8
-
-/**
- * Play obvious singles, then build a drill of several cells.
- * `pattern` chains shared-neighbor deductions. `count` waits for a mine-count
- * tiebreak: several local setups, only one fits the mines still left.
- * The returned flags are mines the singles already proved.
- */
-export function findTrainingPosition(
-  board: Board,
-  start: number,
-  focus: TrainingLesson,
-): TrainingPosition | null {
-  if (start < 0 || start >= board.mines.length) return null
-  if (!solveFrom(board, [start]).solved) return null
-
-  const n = board.mines.length
-  const revealed = new Uint8Array(n)
-  const knownMine = new Uint8Array(n)
-  const table = neighborTable(board.width, board.height)
-
-  const open = (index: number): boolean => {
-    const stack = [index]
-    while (stack.length) {
-      const current = stack.pop()!
-      if (revealed[current] || knownMine[current]) continue
-      if (board.mines[current]) return false
-      revealed[current] = 1
-      if (board.counts[current] === 0) {
-        for (const next of table[current]!) {
-          if (knownMine[next]) return false
-          if (!revealed[next]) stack.push(next)
-        }
-      }
-    }
-    return true
-  }
-
-  if (!open(start)) return null
-
-  const applyFound = (found: { safe: number[]; mine: number[] }): boolean => {
-    for (const mine of found.mine) {
-      if (revealed[mine]) return false
-      knownMine[mine] = 1
-    }
-    for (const safe of found.safe) {
-      if (knownMine[safe]) return false
-      if (!revealed[safe] && !open(safe)) return false
-    }
-    return true
-  }
-
-  let origin: { revealed: Uint8Array; flagged: Uint8Array } | null = null
-  const goalSafe: number[] = []
-  const goalMine: number[] = []
-
-  for (let guard = 0; guard < n; guard++) {
-    let hidden = 0
-    for (let i = 0; i < n; i++) if (!revealed[i]) hidden++
-    if (hidden === board.mineCount) return null
-
-    const step = nextStep(board, revealed, knownMine, table)
-    if (step === 'inconsistent' || step == null) return null
-    if (step.kind === 'trivial') {
-      if (!applyFound(step)) return null
-      continue
-    }
-
-    if (focus === 'count') {
-      if (step.kind === 'count') {
-        const lesson = mineCountLesson(board, revealed, knownMine, table)
-        const size = lesson ? lesson.safe.length + lesson.mine.length : 0
-        if (lesson && size >= MIN_GOALS && size <= MAX_GOALS) {
-          return {
-            revealed: revealed.slice(),
-            flagged: knownMine.slice(),
-            lesson: 'count',
-            ...goalMasks(n, lesson),
-          }
-        }
-      }
-      if (!applyFound(step)) return null
-      continue
-    }
-
-    const pattern = step.kind === 'pattern' ? firstPattern(board, revealed, knownMine, table) : null
-    if (pattern === 'inconsistent') return null
-    const piece = pattern ?? (step.kind === 'count' ? null : step)
-    if (!piece || piece.safe.length + piece.mine.length === 0) {
-      if (!applyFound(step)) return null
-      continue
-    }
-    const have = goalSafe.length + goalMine.length
-    const pieceSize = piece.safe.length + piece.mine.length
-    if (pieceSize > MAX_GOALS || (have > 0 && have + pieceSize > MAX_GOALS)) {
-      if (have >= MIN_GOALS) break
-      origin = null
-      goalSafe.length = 0
-      goalMine.length = 0
-      if (!applyFound(piece)) return null
-      continue
-    }
-    if (origin == null) origin = { revealed: revealed.slice(), flagged: knownMine.slice() }
-    goalSafe.push(...piece.safe)
-    goalMine.push(...piece.mine)
-    if (goalSafe.length + goalMine.length >= MIN_GOALS) break
-    if (!applyFound(piece)) return null
-  }
-
-  if (focus === 'count' || origin == null) return null
-  const size = goalSafe.length + goalMine.length
-  if (size < MIN_GOALS || size > MAX_GOALS) return null
-  return {
-    revealed: origin.revealed,
-    flagged: origin.flagged,
-    lesson: 'pattern',
-    ...goalMasks(n, { safe: goalSafe, mine: goalMine }),
-  }
-}
-
-/** The first shared-neighbor difference, not every one on the board. */
-function firstPattern(
-  board: Board,
-  revealed: Uint8Array,
-  knownMine: Uint8Array,
-  table: number[][],
-): { safe: number[]; mine: number[] } | 'inconsistent' | null {
-  const built = buildConstraints(board, revealed, new Uint8Array(revealed.length), knownMine, table)
-  if (built === 'inconsistent') return 'inconsistent'
-  const all = built.filter((constraint) => constraint.k > 0 && constraint.k < constraint.cells.length)
-  for (let i = 0; i < all.length; i++) {
-    for (let j = 0; j < all.length; j++) {
-      if (i === j) continue
-      const a = all[i]!
-      const b = all[j]!
-      if (a.cells.length > b.cells.length) continue
-      if (!isSubset(a.cells, b.cells)) continue
-      if (a.cells.length === b.cells.length) {
-        if (a.k !== b.k) return 'inconsistent'
-        continue
-      }
-      const diffK = b.k - a.k
-      const diff = difference(b.cells, a.cells)
-      if (diffK < 0 || diffK > diff.length) return 'inconsistent'
-      if (diffK !== 0 && diffK !== diff.length) continue
-      return diffK === 0 ? { safe: diff, mine: [] } : { safe: [], mine: diff }
-    }
-  }
-  return null
-}
-
 /**
  * Cells that stay ambiguous across local setups and become safe or mined only
  * because of how many mines are left on the board.
@@ -789,7 +617,7 @@ function nextStep(
   revealed: Uint8Array,
   knownMine: Uint8Array,
   table: number[][],
-): { kind: 'trivial' | TrainingLesson; safe: number[]; mine: number[] } | 'inconsistent' | null {
+): { kind: 'trivial' | 'pattern' | 'count'; safe: number[]; mine: number[] } | 'inconsistent' | null {
   const n = revealed.length
   const probe = (): {
     safe: number[]
@@ -844,6 +672,67 @@ function nextStep(
   const counted = applyGlobalEasy(board, revealed, global.extraSafe, global.extraMine, global.markSafe, global.markMine)
   if (counted === 'inconsistent') return 'inconsistent'
   if (global.safe.length > 0 || global.mine.length > 0) return { kind: 'count', safe: global.safe, mine: global.mine }
+  return null
+}
+
+export type SolveStepKind = 'easy' | 'pattern' | 'count'
+
+export type SolveStep = {
+  /** `easy` is one number on its own. `count` needs the mines left. `pattern` is everything in between. */
+  kind: SolveStepKind
+  safe: number[]
+  mine: number[]
+  /** The position just before this step. */
+  revealed: Uint8Array
+  flagged: Uint8Array
+}
+
+/** Every step a player takes to clear the board from `start`, or null if it needs a guess. */
+export function solvePath(board: Board, start: number): SolveStep[] | null {
+  const n = board.mines.length
+  if (start < 0 || start >= n) return null
+  const revealed = new Uint8Array(n)
+  const knownMine = new Uint8Array(n)
+  const table = neighborTable(board.width, board.height)
+
+  const open = (index: number): boolean => {
+    const stack = [index]
+    while (stack.length) {
+      const current = stack.pop()!
+      if (revealed[current] || knownMine[current]) continue
+      if (board.mines[current]) return false
+      revealed[current] = 1
+      if (board.counts[current] === 0) {
+        for (const next of table[current]!) {
+          if (knownMine[next]) return false
+          if (!revealed[next]) stack.push(next)
+        }
+      }
+    }
+    return true
+  }
+
+  if (!open(start)) return null
+  const steps: SolveStep[] = []
+  for (let guard = 0; guard < n; guard++) {
+    let hidden = 0
+    for (let i = 0; i < n; i++) if (!revealed[i]) hidden++
+    if (hidden === board.mineCount) return steps
+
+    const step = nextStep(board, revealed, knownMine, table)
+    if (step === 'inconsistent' || step == null) return null
+    let kind: SolveStepKind = step.kind === 'trivial' ? 'easy' : 'pattern'
+    if (step.kind === 'count' && mineCountLesson(board, revealed, knownMine, table)) kind = 'count'
+    steps.push({ kind, safe: step.safe, mine: step.mine, revealed: revealed.slice(), flagged: knownMine.slice() })
+
+    for (const mine of step.mine) {
+      if (revealed[mine]) return null
+      knownMine[mine] = 1
+    }
+    for (const safe of step.safe) {
+      if (knownMine[safe] || !open(safe)) return null
+    }
+  }
   return null
 }
 
