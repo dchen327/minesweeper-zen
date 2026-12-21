@@ -23,7 +23,9 @@ const LONG_PRESS_MS = 450
 const TOUCH_SLOP = 12
 const TRAINING_BUDGET_MS = 1500
 const GENERATE_BUDGET_MS = 1500
-const GENERATE_WORKERS = 2
+const GENERATE_WORKERS = 4
+/** Training deals race this many searches, and the first one found wins. */
+const TRAINING_WORKERS = 4
 /** Kept short because it blocks the page. */
 const FALLBACK_BUDGET_MS = 600
 /** How long past its budget a worker may go before it counts as stalled. */
@@ -33,7 +35,7 @@ type Stoppable = { terminate: () => void }
 
 type PrefetchSlot = {
   size: TrainingSize
-  worker: Stoppable | null
+  race: Stoppable | null
   result: TrainingResult | null
   waiter: ((result: TrainingResult) => void) | null
 }
@@ -380,21 +382,53 @@ export function Game() {
     workersRef.current = []
   }
 
-  /** Training deal from a worker, or on this thread when the worker cannot load or stalls. */
+  /**
+   * Several workers each search for a training deal, and the first deal found wins,
+   * so a slow search never holds up the board. If every search fails, the deal is
+   * made on this thread.
+   */
   function requestTraining(size: TrainingSize, onResult: (result: TrainingResult) => void): Stoppable {
-    const request: TrainingRequest = { kind: 'training', seed: randomSeed(), budgetMs: TRAINING_BUDGET_MS, size }
-    return startWorker<TrainingResult>(request, TRAINING_BUDGET_MS, onResult, () => {
+    let done = false
+    let failed = 0
+    const workers: Stoppable[] = []
+    const finish = (result: TrainingResult) => {
+      if (done) return
+      done = true
+      for (const worker of workers) worker.terminate()
+      onResult(result)
+    }
+    const race: Stoppable = {
+      terminate: () => {
+        done = true
+        for (const worker of workers) worker.terminate()
+      },
+    }
+    for (let i = 0; i < TRAINING_WORKERS; i++) {
+      const request: TrainingRequest = { kind: 'training', seed: randomSeed(), budgetMs: TRAINING_BUDGET_MS, size }
+      workers.push(
+        startWorker<TrainingResult>(request, TRAINING_BUDGET_MS, (result) => {
+          if (result.ok) finish(result)
+          else miss()
+        }, miss),
+      )
+      if (done) workers[workers.length - 1]!.terminate()
+    }
+    function miss() {
+      if (done) return
+      failed += 1
+      if (failed < TRAINING_WORKERS) return
       const deal = findTrainingDeal(randomSeed(), FALLBACK_BUDGET_MS, size)
-      onResult(deal ? { ok: true, kind: 'training', ...deal } : { ok: false, kind: 'training' })
-    })
+      finish(deal ? { ok: true, kind: 'training', ...deal } : { ok: false, kind: 'training' })
+    }
+    return race
   }
 
   /** The next board is searched while this one is played, so Next does not wait. */
   function prefetchTraining(size: TrainingSize) {
     stopPrefetch()
-    const slot: PrefetchSlot = { size, worker: null, result: null, waiter: null }
-    slot.worker = requestTraining(size, (result) => {
-      slot.worker = null
+    const slot: PrefetchSlot = { size, race: null, result: null, waiter: null }
+    slot.race = requestTraining(size, (result) => {
+      slot.race = null
       slot.result = result
       slot.waiter?.(result)
     })
@@ -402,7 +436,7 @@ export function Game() {
   }
 
   function stopPrefetch() {
-    prefetchRef.current?.worker?.terminate()
+    prefetchRef.current?.race?.terminate()
     prefetchRef.current = null
   }
 
@@ -438,9 +472,9 @@ export function Game() {
       takeTraining(token, size, ready.result)
       return
     }
-    if (ready && ready.size === size && ready.worker) {
+    if (ready && ready.size === size && ready.race) {
       prefetchRef.current = null
-      workersRef.current = [ready.worker]
+      workersRef.current = [ready.race]
       ready.waiter = (result) => takeTraining(token, size, result)
       return
     }
@@ -506,6 +540,9 @@ export function Game() {
         accept(generate(request(FALLBACK_BUDGET_MS))),
       ),
     )
+    // The page also searches while the workers spin up, so the first click is
+    // answered even before a worker loads.
+    accept(generate(request(FALLBACK_BUDGET_MS)))
   }
 
   function doFirstClick(index: number) {

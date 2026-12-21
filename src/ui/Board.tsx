@@ -85,7 +85,9 @@ export function Board({
       </div>
       {covered && (
         <div className="lost-cover" role="dialog" aria-label="Game over">
-          <div className="lost-actions">
+          <div>
+            <p className="lost-title">You lost</p>
+            <div className="lost-actions">
             {undo && (
               <button type="button" className="btn" onClick={onUndo}>
                 Undo
@@ -94,6 +96,7 @@ export function Board({
             <button type="button" className="btn" onClick={onShowBoard}>
               Show board
             </button>
+            </div>
           </div>
         </div>
       )}

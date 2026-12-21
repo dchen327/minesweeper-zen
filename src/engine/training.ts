@@ -57,7 +57,8 @@ export function drillDone(
  * A no-guess board with the easy part already played. What is left is several
  * separate hard spots, played to the end. About three deals in four end with a
  * step that needs the mine count; the rest finish on patterns alone.
- * Boards are cheap, so this keeps the best one found within the budget.
+ * The first board of the wanted kind is dealt right away, so a deal takes
+ * milliseconds. A board of the other kind is kept only as a fallback.
  */
 export function dealTraining(seed: number, budgetMs: number, size: TrainingSize = 'intermediate'): TrainingDeal | null {
   const { width, height, mines } = configFromPreset(size)
@@ -65,8 +66,7 @@ export function dealTraining(seed: number, budgetMs: number, size: TrainingSize 
   const started = Date.now()
   const rng = mulberry32(seed)
   const wantCount = rng() < COUNT_SHARE
-  let best: { score: number; deal: TrainingDeal } | null = null
-  let fallback: { score: number; deal: TrainingDeal } | null = null
+  let fallback: TrainingDeal | null = null
 
   while (Date.now() - started < budgetMs) {
     const first = Math.floor(rng() * total)
@@ -80,10 +80,10 @@ export function dealTraining(seed: number, budgetMs: number, size: TrainingSize 
     const freezes = bestFreeze(steps, width, total)
     const wanted = wantCount ? freezes.withCount : freezes.without
     const other = wantCount ? freezes.without : freezes.withCount
-    if (wanted && (!best || wanted.score > best.score)) best = makeDeal(wanted, steps, placed)
-    if (other && (!fallback || other.score > fallback.score)) fallback = makeDeal(other, steps, placed)
+    if (wanted) return makeDeal(wanted, steps, placed).deal
+    if (other && !fallback) fallback = makeDeal(other, steps, placed).deal
   }
-  return best?.deal ?? fallback?.deal ?? null
+  return fallback
 
   function makeDeal(pick: Freeze, steps: SolveStep[], placed: Uint8Array): { score: number; deal: TrainingDeal } {
     const at = steps[pick.at]!
