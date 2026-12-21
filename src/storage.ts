@@ -13,6 +13,7 @@ export type SaveData = {
   best: BestTimes
   last: Config
   training: boolean
+  sound: boolean
 }
 
 export function defaultSave(): SaveData {
@@ -21,6 +22,7 @@ export function defaultSave(): SaveData {
     best: { beginner: null, intermediate: null, expert: null },
     last: configFromPreset('intermediate'),
     training: false,
+    sound: false,
   }
 }
 
@@ -64,6 +66,7 @@ function sanitize(value: unknown): SaveData {
   const last = readConfig(record.last)
   if (last) base.last = last
   if (record.training === true) base.training = true
+  if (record.sound === true) base.sound = true
   return base
 }
 

@@ -8,13 +8,26 @@ type Props = {
   zoom: number
   best: BestTimes
   training: boolean
+  sound: boolean
   onPreset: (name: PresetName) => void
   onZoom: (zoom: number) => void
   onTraining: () => void
+  onSound: () => void
   onResetBest: () => void
 }
 
-export function SettingsTray({ preset, zoom, best, training, onPreset, onZoom, onTraining, onResetBest }: Props) {
+export function SettingsTray({
+  preset,
+  zoom,
+  best,
+  training,
+  sound,
+  onPreset,
+  onZoom,
+  onTraining,
+  onSound,
+  onResetBest,
+}: Props) {
   return (
     <div className="settings">
       <div className="settings-levels" role="group" aria-label="Level">
@@ -31,6 +44,9 @@ export function SettingsTray({ preset, zoom, best, training, onPreset, onZoom, o
         ))}
         <button type="button" className="btn" aria-pressed={training} onClick={onTraining}>
           Training
+        </button>
+        <button type="button" className="btn" aria-pressed={sound} onClick={onSound}>
+          Sound
         </button>
       </div>
       <label className="zoom">

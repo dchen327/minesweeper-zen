@@ -16,6 +16,7 @@ import { loadGame, writeGame } from './gameSave'
 import { initialState, reducer } from './reducer'
 import { pinchVisualZoom, scrollAfterZoom } from './pinch'
 import { SettingsTray } from './SettingsTray'
+import { playCue, unlockSound } from './sound'
 import type { Mood } from './Face'
 
 const LONG_PRESS_MS = 450
@@ -85,6 +86,7 @@ export function Game() {
   const trainingOn = resumed.current ? resumed.current.drill != null : saved.current.training
   const [training, setTraining] = useState(trainingOn)
   const trainingRef = useRef(trainingOn)
+  const [sound, setSound] = useState(saved.current.sound)
   const [best, setBest] = useState<BestTimes>(saved.current.best)
   const [newBest, setNewBest] = useState<number | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -175,6 +177,33 @@ export function Game() {
       window.removeEventListener('pagehide', onHide)
     }
   }, [])
+
+  useEffect(() => {
+    if (!sound) return
+    const unlock = () => unlockSound()
+    window.addEventListener('pointerdown', unlock, true)
+    window.addEventListener('touchend', unlock, true)
+    return () => {
+      window.removeEventListener('pointerdown', unlock, true)
+      window.removeEventListener('touchend', unlock, true)
+    }
+  }, [sound])
+
+  const heard = useRef({ phase, open: 0, flags: 0 })
+  useEffect(() => {
+    const before = heard.current
+    let open = 0
+    if (board) for (let i = 0; i < board.revealed.length; i++) open += board.revealed[i]!
+    const flags = board ? flagCount(board) : 0
+    heard.current = { phase, open, flags }
+    if (!sound) return
+    if (phase === 'won' && before.phase === 'playing') playCue('win')
+    else if (phase === 'lost' && before.phase === 'playing') playCue('lose')
+    else if (phase === 'playing' && before.phase === 'playing') {
+      if (open > before.open) playCue(open - before.open > 1 ? 'flood' : 'reveal')
+      else if (flags !== before.flags) playCue('flag')
+    }
+  }, [board, phase, sound])
 
   const drillSolved = training && phase === 'won'
   const canUndo = phase === 'lost' && state.previous != null
@@ -983,6 +1012,16 @@ export function Game() {
             }}
             training={training}
             onTraining={toggleTraining}
+            sound={sound}
+            onSound={() => {
+              const next = !sound
+              if (next) {
+                unlockSound()
+                playCue('reveal')
+              }
+              setSound(next)
+              persist({ sound: next })
+            }}
             onResetBest={() => {
               const cleared = { beginner: null, intermediate: null, expert: null }
               setBest(cleared)
