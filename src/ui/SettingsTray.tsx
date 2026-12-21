@@ -1,12 +1,11 @@
 import { PRESETS, type PresetName } from '../presets'
-import { ZOOM_MAX, ZOOM_MIN, type BestTimes } from '../storage'
+import { ZOOM_MAX, ZOOM_MIN } from '../storage'
 
 const ORDER: PresetName[] = ['beginner', 'intermediate', 'expert']
 
 type Props = {
   preset: PresetName
   zoom: number
-  best: BestTimes
   training: boolean
   sound: boolean
   marks: boolean
@@ -15,14 +14,12 @@ type Props = {
   onTraining: () => void
   onSound: () => void
   onMarks: () => void
-  onResetBest: () => void
   onLeaderboard: () => void
 }
 
 export function SettingsTray({
   preset,
   zoom,
-  best,
   training,
   sound,
   marks,
@@ -31,7 +28,6 @@ export function SettingsTray({
   onTraining,
   onSound,
   onMarks,
-  onResetBest,
   onLeaderboard,
 }: Props) {
   return (
@@ -74,17 +70,6 @@ export function SettingsTray({
         />
         <span>{zoom}px</span>
       </label>
-      <div className="settings-times">
-        <span className="times-label">Best</span>
-        {ORDER.map((name) => (
-          <span key={name}>
-            {PRESETS[name].label} {best[name] == null ? '—' : `${best[name]}s`}
-          </span>
-        ))}
-        <button type="button" className="btn" onClick={onResetBest}>
-          Reset
-        </button>
-      </div>
     </div>
   )
 }

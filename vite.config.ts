@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { loadEnv } from 'vite'
 import { defineConfig, type Plugin } from 'vitest/config'
 
 /**
@@ -9,6 +10,13 @@ import { defineConfig, type Plugin } from 'vitest/config'
 function devApi(): Plugin {
   return {
     name: 'dev-api',
+    configResolved(config) {
+      // The API reads its Upstash keys from process.env, as it does on Vercel.
+      const env = loadEnv(config.mode, process.cwd(), '')
+      for (const name of ['KV_REST_API_URL', 'KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN']) {
+        if (env[name] && !process.env[name]) process.env[name] = env[name]
+      }
+    },
     configureServer(server) {
       server.middlewares.use('/api/leaderboard', (req, res) => {
         const chunks: Buffer[] = []

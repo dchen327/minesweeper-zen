@@ -8,6 +8,7 @@ export const ZOOM_MAX = 64
 export const MAX_SECONDS = 9999
 
 export type BestTimes = Record<PresetName, number | null>
+export type BestLists = Record<PresetName, number[]>
 
 export type SaveData = {
   zoom: number
@@ -16,6 +17,7 @@ export type SaveData = {
   training: boolean
   sound: boolean
   marks: boolean
+  scores: BestLists
 }
 
 export function defaultSave(): SaveData {
@@ -26,7 +28,21 @@ export function defaultSave(): SaveData {
     training: false,
     sound: false,
     marks: false,
+    scores: { beginner: [], intermediate: [], expert: [] },
   }
+}
+
+/** Adds a finished time and keeps the best 10, fastest first. */
+export function recordScore(scores: BestLists, preset: PresetName, seconds: number): BestLists {
+  return { ...scores, [preset]: cleanScores([...scores[preset], seconds]) }
+}
+
+function cleanScores(list: unknown[]): number[] {
+  return list
+    .filter((value): value is number => typeof value === 'number' && value >= 0 && value <= 9999)
+    .map((value) => Math.floor(value))
+    .sort((a, b) => a - b)
+    .slice(0, 10)
 }
 
 export function recordBest(
@@ -71,6 +87,17 @@ function sanitize(value: unknown): SaveData {
   if (record.training === true) base.training = true
   if (record.sound === true) base.sound = true
   if (record.marks === true) base.marks = true
+  if (record.scores && typeof record.scores === 'object') {
+    for (const name of ['beginner', 'intermediate', 'expert'] as const) {
+      const list = record.scores[name]
+      if (Array.isArray(list)) base.scores[name] = cleanScores(list)
+    }
+  }
+  // Older saves kept only the single best time.
+  for (const name of ['beginner', 'intermediate', 'expert'] as const) {
+    const best = base.best[name]
+    if (best != null && !base.scores[name].includes(best)) base.scores[name] = cleanScores([...base.scores[name], best])
+  }
   return base
 }
 

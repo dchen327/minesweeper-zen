@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PRESETS, type PresetName } from '../presets'
 import { Dialog } from './Dialog'
 import { LeaderboardList } from './Leaderboard'
@@ -7,7 +7,8 @@ import { NAME_MAX, submitScore, type LeaderEntry } from './leaderboard'
 type Props = {
   preset: PresetName
   seconds: number
-  run: string
+  /** Resolves with the server run once the win is confirmed as a top-10 time. */
+  run: Promise<string>
   onClose: () => void
 }
 
@@ -24,6 +25,15 @@ export function TopScoreDialog({ preset, seconds, run, onClose }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<LeaderEntry[] | null>(null)
+  const [checking, setChecking] = useState(true)
+
+  useEffect(() => {
+    let live = true
+    run.then(() => live && setChecking(false)).catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [run])
   const [myId, setMyId] = useState<string | undefined>()
 
   async function submit() {
@@ -32,7 +42,7 @@ export function TopScoreDialog({ preset, seconds, run, onClose }: Props) {
     setBusy(true)
     setError(null)
     try {
-      const response = await submitScore(run, trimmed)
+      const response = await submitScore(await run, trimmed)
       try {
         localStorage.setItem(NAME_KEY, trimmed)
       } catch {
@@ -81,8 +91,8 @@ export function TopScoreDialog({ preset, seconds, run, onClose }: Props) {
             <button type="button" className="btn" onClick={onClose}>
               Skip
             </button>
-            <button type="submit" className="btn" disabled={busy || !name.trim()}>
-              {busy ? 'Saving…' : 'Save'}
+            <button type="submit" className="btn" disabled={busy || checking || !name.trim()}>
+              {busy ? 'Saving…' : checking ? 'Checking…' : 'Save'}
             </button>
           </div>
         </form>

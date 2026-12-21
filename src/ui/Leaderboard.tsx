@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { PRESETS, type PresetName } from '../presets'
+import type { BestLists } from '../storage'
 import { Dialog } from './Dialog'
 import { fetchTop, type LeaderEntry } from './leaderboard'
 
@@ -19,7 +20,7 @@ export function LeaderboardList({ entries, highlightId }: { entries: LeaderEntry
   )
 }
 
-export function LeaderboardDialog({ initial, onClose }: { initial: PresetName; onClose: () => void }) {
+export function LeaderboardDialog({ initial, scores, onClose }: { initial: PresetName; scores: BestLists; onClose: () => void }) {
   const [preset, setPreset] = useState<PresetName>(initial)
   const [entries, setEntries] = useState<LeaderEntry[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -45,7 +46,26 @@ export function LeaderboardDialog({ initial, onClose }: { initial: PresetName; o
           </button>
         ))}
       </div>
-      {error ? <p className="dialog-note warn">{error}</p> : entries == null ? <p className="dialog-note">Loading…</p> : <LeaderboardList entries={entries} />}
+      <div className="leader-columns">
+        <div>
+          <p className="leader-you">You</p>
+          {scores[preset].length === 0 ? (
+            <p className="dialog-note">No wins yet.</p>
+          ) : (
+            <ol className="leader-list">
+              {scores[preset].map((seconds, index) => (
+                <li key={index}>
+                  <span className="leader-time">{seconds}s</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+        <div>
+          <p className="leader-you">Global</p>
+          {error ? <p className="dialog-note warn">{error}</p> : entries == null ? <p className="dialog-note">Loading…</p> : <LeaderboardList entries={entries} />}
+        </div>
+      </div>
       <div className="dialog-actions">
         <button type="button" className="btn" onClick={onClose}>
           Close

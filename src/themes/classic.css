@@ -525,3 +525,17 @@ button { -webkit-tap-highlight-color: transparent; }
   border: 2px solid;
   border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
 }
+
+.leader-you {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.leader-columns {
+  display: flex;
+  gap: 18px;
+}
+
+.leader-columns > div { flex: 1; min-width: 0; }
+.leader-columns .leader-list { min-width: 0; }

@@ -8,7 +8,7 @@ import { safeHint } from '../engine/solver'
 import { placeMines } from '../engine/placement'
 import { mulberry32, randomSeed } from '../engine/rng'
 import { configFromPreset, type PresetName } from '../presets'
-import { MAX_SECONDS, ZOOM_MAX, ZOOM_MIN, loadSave, recordBest, writeSave, type BestTimes, type SaveData } from '../storage'
+import { MAX_SECONDS, ZOOM_MAX, ZOOM_MIN, loadSave, recordBest, recordScore, writeSave, type BestLists, type BestTimes, type SaveData } from '../storage'
 import { Board } from './Board'
 import { Dialog } from './Dialog'
 import { Header } from './Header'
@@ -94,13 +94,14 @@ export function Game() {
   const [sound, setSound] = useState(saved.current.sound)
   const [leaderboardOpen, setLeaderboardOpen] = useState(false)
   /** Set when a win makes the global top 10, so the player can add their name. */
-  const [topScore, setTopScore] = useState<{ preset: PresetName; seconds: number; run: string } | null>(null)
+  const [topScore, setTopScore] = useState<{ preset: PresetName; seconds: number; run: Promise<string> } | null>(null)
   /** Server-timed run for the current game; the leaderboard trusts only the server's clock. */
   const runRef = useRef<Promise<string> | null>(null)
   const [marks, setMarks] = useState(saved.current.marks)
   const marksRef = useRef(marks)
   marksRef.current = marks
   const [best, setBest] = useState<BestTimes>(saved.current.best)
+  const [scores, setScores] = useState<BestLists>(saved.current.scores)
   const [newBest, setNewBest] = useState<number | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [faceDown, setFaceDown] = useState(false)
@@ -147,15 +148,19 @@ export function Game() {
     const run = runRef.current
     runRef.current = null
     if (run) {
-      run
-        .then((id) => finishRun(id).then((result) => ({ id, result })))
-        .then(({ id, result }) => {
-          if (result.qualifies) setTopScore({ preset, seconds: result.seconds, run: id })
-        })
-        .catch(() => {
-          // The leaderboard is optional; the game goes on without it.
-        })
+      // Show the prompt at once; the server confirms in the background, and the
+      // prompt closes itself if the time turns out not to qualify.
+      const confirmed = run.then(async (id) => {
+        const result = await finishRun(id)
+        if (!result.qualifies) throw new Error('not a top time')
+        return id
+      })
+      confirmed.catch(() => setTopScore((current) => (current?.run === confirmed ? null : current)))
+      setTopScore({ preset, seconds, run: confirmed })
     }
+    const nextScores = recordScore(saveRef.current.scores, preset, seconds)
+    setScores(nextScores)
+    persist({ scores: nextScores })
     const result = recordBest(bestRef.current, preset, seconds)
     if (!result.improved) return
     setBest(result.best)
@@ -1091,7 +1096,6 @@ export function Game() {
           <SettingsTray
             preset={config.preset}
             zoom={zoom}
-            best={best}
             onPreset={choosePreset}
             onZoom={(next) => {
               setZoom(next)
@@ -1115,11 +1119,6 @@ export function Game() {
               persist({ marks: !marks })
             }}
             onLeaderboard={() => setLeaderboardOpen(true)}
-            onResetBest={() => {
-              const cleared = { beginner: null, intermediate: null, expert: null }
-              setBest(cleared)
-              persist({ best: cleared })
-            }}
           />
         )}
         {newBest != null && phase === 'won' && <p className="banner">New best · {newBest}s</p>}
@@ -1147,7 +1146,7 @@ export function Game() {
         />
       </div>
 
-      {leaderboardOpen && <LeaderboardDialog initial={config.preset} onClose={() => setLeaderboardOpen(false)} />}
+      {leaderboardOpen && <LeaderboardDialog initial={config.preset} scores={scores} onClose={() => setLeaderboardOpen(false)} />}
       {topScore && phase === 'won' && (
         <TopScoreDialog preset={topScore.preset} seconds={topScore.seconds} run={topScore.run} onClose={() => setTopScore(null)} />
       )}
