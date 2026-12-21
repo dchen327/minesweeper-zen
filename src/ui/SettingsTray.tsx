@@ -16,6 +16,7 @@ type Props = {
   onSound: () => void
   onMarks: () => void
   onResetBest: () => void
+  onLeaderboard: () => void
 }
 
 export function SettingsTray({
@@ -31,6 +32,7 @@ export function SettingsTray({
   onSound,
   onMarks,
   onResetBest,
+  onLeaderboard,
 }: Props) {
   return (
     <div className="settings">
@@ -54,6 +56,9 @@ export function SettingsTray({
         </button>
         <button type="button" className="btn" aria-pressed={marks} onClick={onMarks}>
           Marks (?)
+        </button>
+        <button type="button" className="btn" onClick={onLeaderboard}>
+          Leaderboard
         </button>
       </div>
       <label className="zoom">

@@ -12,6 +12,9 @@ import { MAX_SECONDS, ZOOM_MAX, ZOOM_MIN, loadSave, recordBest, writeSave, type 
 import { Board } from './Board'
 import { Dialog } from './Dialog'
 import { Header } from './Header'
+import { LeaderboardDialog } from './Leaderboard'
+import { finishRun, pauseRun, resumeRun, startRun } from './leaderboard'
+import { TopScoreDialog } from './TopScore'
 import { loadGame, writeGame } from './gameSave'
 import { initialState, reducer } from './reducer'
 import { pinchVisualZoom, scrollAfterZoom } from './pinch'
@@ -89,6 +92,11 @@ export function Game() {
   const [training, setTraining] = useState(trainingOn)
   const trainingRef = useRef(trainingOn)
   const [sound, setSound] = useState(saved.current.sound)
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false)
+  /** Set when a win makes the global top 10, so the player can add their name. */
+  const [topScore, setTopScore] = useState<{ preset: PresetName; seconds: number; run: string } | null>(null)
+  /** Server-timed run for the current game; the leaderboard trusts only the server's clock. */
+  const runRef = useRef<Promise<string> | null>(null)
   const [marks, setMarks] = useState(saved.current.marks)
   const marksRef = useRef(marks)
   marksRef.current = marks
@@ -117,7 +125,7 @@ export function Game() {
   const modalRef = useRef(false)
 
   const { config, phase, board, startedAt, endedAt, pendingClick, failure } = state
-  modalRef.current = settingsOpen || failure
+  modalRef.current = settingsOpen || failure || leaderboardOpen || topScore != null
 
   useEffect(() => {
     if (phase !== 'generating') {
@@ -133,8 +141,22 @@ export function Game() {
     if (phase !== 'won' || startedAt == null || endedAt == null) return
     if (scored.current === endedAt) return
     scored.current = endedAt
+    setTopScore(null)
     const seconds = Math.min(MAX_SECONDS, Math.floor((endedAt - startedAt) / 1000))
-    const result = recordBest(bestRef.current, config.preset, seconds)
+    const preset = config.preset
+    const run = runRef.current
+    runRef.current = null
+    if (run) {
+      run
+        .then((id) => finishRun(id).then((result) => ({ id, result })))
+        .then(({ id, result }) => {
+          if (result.qualifies) setTopScore({ preset, seconds: result.seconds, run: id })
+        })
+        .catch(() => {
+          // The leaderboard is optional; the game goes on without it.
+        })
+    }
+    const result = recordBest(bestRef.current, preset, seconds)
     if (!result.improved) return
     setBest(result.best)
     setNewBest(seconds)
@@ -164,12 +186,14 @@ export function Game() {
     function onHide() {
       hiddenAt = Date.now()
       writeGame(stateRef.current)
+      if (runRef.current && stateRef.current.phase === 'playing') void runRef.current.then(pauseRun)
     }
     function onShow() {
       if (hiddenAt == null) return
       const away = Date.now() - hiddenAt
       hiddenAt = null
       if (away > 0) dispatch({ type: 'pause', ms: away })
+      if (runRef.current && stateRef.current.phase === 'playing') void runRef.current.then(resumeRun)
     }
     function onVisibility() {
       if (document.visibilityState === 'hidden') onHide()
@@ -366,6 +390,7 @@ export function Game() {
 
   function newGame(next = stateRef.current.config) {
     tokenRef.current += 1
+    runRef.current = null
     stopWorkers()
     scored.current = null
     setNewBest(null)
@@ -527,6 +552,7 @@ export function Game() {
         settled = true
         stopWorkers()
         dispatch({ type: 'generated', mines: result.mines, now: Date.now() })
+        beginRun()
         return
       }
       pending -= 1
@@ -581,6 +607,13 @@ export function Game() {
       mulberry32(randomSeed()),
     )
     dispatch({ type: 'generated', mines, now: Date.now() })
+    beginRun()
+  }
+
+  /** Starts the server clock for leaderboard timing. Failure just means no leaderboard entry. */
+  function beginRun() {
+    runRef.current = trainingRef.current ? null : startRun(stateRef.current.config.preset)
+    runRef.current?.catch(() => {})
   }
 
   function cellInfo(index: number) {
@@ -1081,6 +1114,7 @@ export function Game() {
               setMarks(!marks)
               persist({ marks: !marks })
             }}
+            onLeaderboard={() => setLeaderboardOpen(true)}
             onResetBest={() => {
               const cleared = { beginner: null, intermediate: null, expert: null }
               setBest(cleared)
@@ -1112,6 +1146,11 @@ export function Game() {
           onShowBoard={() => setBoardShown(true)}
         />
       </div>
+
+      {leaderboardOpen && <LeaderboardDialog initial={config.preset} onClose={() => setLeaderboardOpen(false)} />}
+      {topScore && phase === 'won' && (
+        <TopScoreDialog preset={topScore.preset} seconds={topScore.seconds} run={topScore.run} onClose={() => setTopScore(null)} />
+      )}
 
       {failure && (
         <Dialog title="No board found" onClose={() => newGame()}>

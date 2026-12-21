@@ -1,9 +1,46 @@
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
-import { defineConfig } from 'vitest/config'
+import { defineConfig, type Plugin } from 'vitest/config'
+
+/**
+ * Serves /api/leaderboard during `pnpm dev`, the way Vercel serves the api/ folder
+ * in production. Upstash credentials come from .env.local (vercel env pull).
+ */
+function devApi(): Plugin {
+  return {
+    name: 'dev-api',
+    configureServer(server) {
+      server.middlewares.use('/api/leaderboard', (req, res) => {
+        const chunks: Buffer[] = []
+        req.on('data', (chunk: Buffer) => chunks.push(chunk))
+        req.on('end', async () => {
+          const { default: handler } = await server.ssrLoadModule('/api/leaderboard.ts')
+          const url = new URL(req.url ?? '/', 'http://localhost')
+          const query = Object.fromEntries(url.searchParams)
+          const raw = Buffer.concat(chunks).toString()
+          const shim = {
+            status(code: number) {
+              res.statusCode = code
+              return shim
+            },
+            json(body: unknown) {
+              res.setHeader('Content-Type', 'application/json')
+              res.end(JSON.stringify(body))
+            },
+            setHeader(name: string, value: string) {
+              res.setHeader(name, value)
+            },
+          }
+          await handler({ method: req.method, query, body: raw || undefined }, shim)
+        })
+      })
+    },
+  }
+}
 
 export default defineConfig({
   plugins: [
+    devApi(),
     react(),
     VitePWA({
       registerType: 'autoUpdate',
@@ -27,6 +64,7 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
         navigateFallback: 'index.html',
+        navigateFallbackDenylist: [/^\/api\//],
         skipWaiting: true,
         clientsClaim: true,
       },

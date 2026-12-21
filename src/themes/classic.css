@@ -480,3 +480,48 @@ button { -webkit-tap-highlight-color: transparent; }
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+.leader-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.leader-list {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  counter-reset: place;
+  min-width: 220px;
+}
+
+.leader-list li {
+  counter-increment: place;
+  display: flex;
+  gap: 8px;
+  padding: 4px 6px;
+  font-size: 14px;
+}
+
+.leader-list li::before {
+  content: counter(place) ".";
+  width: 22px;
+  color: #555;
+}
+
+.leader-list li.me { background: #ffe56a; }
+
+.leader-name { flex: 1; }
+
+.leader-time { font-variant-numeric: tabular-nums; }
+
+.leader-name-input {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 16px;
+  border: 2px solid;
+  border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
+}
