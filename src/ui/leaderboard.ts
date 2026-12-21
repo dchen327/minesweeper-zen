@@ -21,21 +21,51 @@ async function post(body: Record<string, unknown>) {
   )
 }
 
-export async function fetchTop(preset: PresetName): Promise<LeaderEntry[]> {
-  // Give up rather than spin forever on a stalled request.
-  let response: Response
-  try {
-    response = await fetch(`/api/leaderboard?preset=${preset}`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
-  } catch {
-    throw new Error('Leaderboard unavailable')
+const STORE_KEY = 'minesweeper-zen.leaderboard'
+const cache = new Map<PresetName, LeaderEntry[]>()
+const pending = new Map<PresetName, Promise<LeaderEntry[]>>()
+
+// Start from the last boards this device saw, so the dialog is never empty while loading.
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}') as Partial<Record<PresetName, LeaderEntry[]>>
+  for (const preset of ['beginner', 'intermediate', 'expert'] as const) {
+    if (Array.isArray(saved[preset])) cache.set(preset, saved[preset]!)
   }
+} catch {
+  // Start empty.
+}
+
+function remember(preset: PresetName, entries: LeaderEntry[]) {
+  cache.set(preset, entries)
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(Object.fromEntries(cache)))
+  } catch {
+    // The in-memory copy still works.
+  }
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+async function fetchTop(preset: PresetName): Promise<LeaderEntry[]> {
+  const response = await fetch(`/api/leaderboard?preset=${preset}`, { signal: AbortSignal.timeout(8_000) })
   const body = (await read(response)) as { entries: LeaderEntry[] }
-  cache.set(preset, body.entries)
+  remember(preset, body.entries)
   return body.entries
 }
 
-const cache = new Map<PresetName, LeaderEntry[]>()
-const pending = new Map<PresetName, Promise<LeaderEntry[]>>()
+/** Retries with backoff, since a cold or dropped request usually succeeds right after. */
+async function fetchWithRetry(preset: PresetName): Promise<LeaderEntry[]> {
+  let lastError: unknown
+  for (const wait of [0, 600, 1500, 3000]) {
+    if (wait) await sleep(wait)
+    try {
+      return await fetchTop(preset)
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError
+}
 
 export function cachedTop(preset: PresetName): LeaderEntry[] | undefined {
   return cache.get(preset)
@@ -45,7 +75,7 @@ export function cachedTop(preset: PresetName): LeaderEntry[] | undefined {
 export function loadTop(preset: PresetName): Promise<LeaderEntry[]> {
   const running = pending.get(preset)
   if (running) return running
-  const request = fetchTop(preset).finally(() => pending.delete(preset))
+  const request = fetchWithRetry(preset).finally(() => pending.delete(preset))
   pending.set(preset, request)
   return request
 }

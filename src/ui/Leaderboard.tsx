@@ -31,7 +31,9 @@ export function LeaderboardDialog({ initial, scores, onClose }: { initial: Prese
     setError(null)
     loadTop(preset)
       .then((entries) => live && setEntries(entries))
-      .catch((reason: Error) => live && setError(reason.message))
+      .catch((reason: Error) => {
+        if (live && cachedTop(preset) == null) setError(reason.message)
+      })
     return () => {
       live = false
     }

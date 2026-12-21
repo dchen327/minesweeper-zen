@@ -110,19 +110,21 @@ type Req = { method?: string; query: Record<string, string | string[] | undefine
 type Res = { status: (code: number) => Res; json: (body: unknown) => void; setHeader: (name: string, value: string) => void }
 
 export default async function handler(req: Req, res: Res) {
-  res.setHeader('Cache-Control', 'no-store')
   try {
     if (req.method === 'GET') {
+      res.setHeader('Cache-Control', 'public, s-maxage=10, stale-while-revalidate=50')
       const preset = String(req.query.preset ?? '') as Preset
       if (!PRESETS.includes(preset)) return res.status(400).json({ error: 'Unknown difficulty' })
       return res.status(200).json({ entries: await top(preset) })
     }
 
     if (req.method !== 'POST') {
-      res.setHeader('Allow', 'GET, POST')
+      res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Allow', 'GET, POST')
       return res.status(405).json({ error: 'Method not allowed' })
     }
 
+    res.setHeader('Cache-Control', 'no-store')
     const body = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body ?? {}) as Record<string, unknown>
     const now = Date.now()
 
@@ -187,6 +189,7 @@ export default async function handler(req: Req, res: Res) {
 
     return res.status(400).json({ error: 'Unknown action' })
   } catch (error) {
+    res.setHeader('Cache-Control', 'no-store')
     return res.status(500).json({ error: error instanceof Error ? error.message : 'Leaderboard unavailable' })
   }
 }
