@@ -18,16 +18,17 @@ export function spaceAction(cell: HoverCell | null, repeat: boolean): 'flag' | '
 export type TouchCell = {
   revealed: boolean
   flagged: boolean
+  marked: boolean
   count: number
 }
 
 /**
- * Tap a hidden cell to reveal it, unless it is flagged.
- * Tap a revealed number to chord. Long-press a hidden cell to toggle its flag.
+ * Tap a hidden cell to reveal it. A flag or question mark cycles instead.
+ * Tap a revealed number to chord. Long-press a hidden cell to cycle its mark.
  */
 export function touchAction(cell: TouchCell, kind: 'tap' | 'long'): 'reveal' | 'flag' | 'chord' | 'none' {
   if (kind === 'long') return cell.revealed ? 'none' : 'flag'
-  if (!cell.revealed) return cell.flagged ? 'none' : 'reveal'
+  if (!cell.revealed) return cell.flagged || cell.marked ? 'flag' : 'reveal'
   if (cell.count === 0) return 'none'
   return 'chord'
 }

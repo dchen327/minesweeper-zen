@@ -5,6 +5,7 @@ const KEY = 'minesweeper-zen.v1'
 
 export const ZOOM_MIN = 16
 export const ZOOM_MAX = 64
+export const MAX_SECONDS = 9999
 
 export type BestTimes = Record<PresetName, number | null>
 
@@ -62,7 +63,7 @@ function sanitize(value: unknown): SaveData {
     for (const name of ['beginner', 'intermediate', 'expert'] as const) {
       const time = record.best[name]
       if (time == null) base.best[name] = null
-      else if (typeof time === 'number' && time >= 0 && time <= 999) base.best[name] = Math.floor(time)
+      else if (typeof time === 'number' && time >= 0 && time <= MAX_SECONDS) base.best[name] = Math.floor(time)
     }
   }
   const last = readConfig(record.last)

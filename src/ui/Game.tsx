@@ -8,7 +8,7 @@ import { safeHint } from '../engine/solver'
 import { placeMines } from '../engine/placement'
 import { mulberry32, randomSeed } from '../engine/rng'
 import { configFromPreset, type PresetName } from '../presets'
-import { ZOOM_MAX, ZOOM_MIN, loadSave, recordBest, writeSave, type BestTimes, type SaveData } from '../storage'
+import { MAX_SECONDS, ZOOM_MAX, ZOOM_MIN, loadSave, recordBest, writeSave, type BestTimes, type SaveData } from '../storage'
 import { Board } from './Board'
 import { Dialog } from './Dialog'
 import { Header } from './Header'
@@ -131,7 +131,7 @@ export function Game() {
     if (phase !== 'won' || startedAt == null || endedAt == null) return
     if (scored.current === endedAt) return
     scored.current = endedAt
-    const seconds = Math.min(999, Math.floor((endedAt - startedAt) / 1000))
+    const seconds = Math.min(MAX_SECONDS, Math.floor((endedAt - startedAt) / 1000))
     const result = recordBest(bestRef.current, config.preset, seconds)
     if (!result.improved) return
     setBest(result.best)
@@ -210,9 +210,15 @@ export function Game() {
 
   const drillSolved = training && phase === 'won'
   const canUndo = phase === 'lost' && state.previous != null
+  const [boardShown, setBoardShown] = useState(false)
+  const covered = phase === 'lost' && !boardShown
+
+  useEffect(() => {
+    if (phase !== 'lost') setBoardShown(false)
+  }, [phase])
 
   useLayoutEffect(() => {
-    if (!canUndo) return
+    if (!canUndo || covered) return
     const grid = gridRef.current
     const field = grid?.closest('.field')
     const button = field?.querySelector(':scope > .undo-mid')
@@ -233,13 +239,13 @@ export function Game() {
       window.removeEventListener('resize', pin)
       field.removeEventListener('scroll', pin)
     }
-  }, [canUndo])
+  }, [canUndo, covered])
 
   useLayoutEffect(() => {
-    if (!drillSolved) return
+    if (!drillSolved && !covered) return
     const grid = gridRef.current
     const field = grid?.closest('.field')
-    const cover = field?.querySelector(':scope > .solved')
+    const cover = field?.querySelector(covered ? ':scope > .lost-cover' : ':scope > .solved')
     if (!(field instanceof HTMLElement) || !(cover instanceof HTMLElement)) return
     const pin = () => {
       const box = field.getBoundingClientRect()
@@ -259,7 +265,7 @@ export function Game() {
       window.removeEventListener('resize', pin)
       field.removeEventListener('scroll', pin)
     }
-  }, [drillSolved])
+  }, [drillSolved, covered])
 
   useEffect(() => {
     function isSpace(event: KeyboardEvent) {
@@ -546,6 +552,11 @@ export function Game() {
     return { revealed: current.revealed[index] === 1, count: current.counts[index]! }
   }
 
+  function markedOrFlagged(index: number) {
+    const board = stateRef.current.board
+    return board != null && (board.flagged[index] === 1 || board.marked[index] === 1)
+  }
+
   function neighborPress(index: number): Set<number> {
     const current = stateRef.current
     const table = neighborTable(current.config.width, current.config.height)
@@ -566,10 +577,7 @@ export function Game() {
     const info = cellInfo(index)
     const chording = g.middle || g.chord || (g.left && info.revealed && info.count > 0)
     if (chording && info.revealed && info.count > 0) return neighborPress(index)
-    if (g.left && !info.revealed) {
-      const flagged = stateRef.current.board?.flagged[index] === 1
-      if (!flagged) return new Set([index])
-    }
+    if (g.left && !info.revealed && !markedOrFlagged(index)) return new Set([index])
     return new Set()
   }
 
@@ -629,7 +637,10 @@ export function Game() {
         g.left = false
         g.right = false
         g.middle = false
-      } else if (button === 0 && !g.chord && !info.revealed && stateRef.current.board?.flagged[index] !== 1) {
+      } else if (button === 0 && !g.chord && !info.revealed && markedOrFlagged(index)) {
+        g.acted = true
+        if (phaseNow === 'playing') doFlag(index)
+      } else if (button === 0 && !g.chord && !info.revealed) {
         g.acted = true
         if (phaseNow === 'ready') doFirstClick(index)
         else if (phaseNow === 'playing') doReveal(index)
@@ -698,6 +709,7 @@ export function Game() {
       return {
         revealed: board ? board.revealed[index] === 1 : false,
         flagged: board ? board.flagged[index] === 1 : false,
+        marked: board ? board.marked[index] === 1 : false,
         count: board ? board.counts[index]! : 0,
       }
     }
@@ -708,7 +720,7 @@ export function Game() {
         setPressed(touchApi.current.neighborPress(index))
         return
       }
-      if (!cell.revealed && !cell.flagged) {
+      if (!cell.revealed && !cell.flagged && !cell.marked) {
         setPressed(new Set([index]))
         return
       }
@@ -827,7 +839,7 @@ export function Game() {
 
     function onStart(event: TouchEvent) {
       if (modalRef.current) return
-      if (event.target instanceof Element && event.target.closest('.undo-mid, .solved')) return
+      if (event.target instanceof Element && event.target.closest('.undo-mid, .solved, .lost-cover')) return
       const points = fingersOnBoard(event)
       if (points.length >= 2) {
         event.preventDefault()
@@ -928,6 +940,8 @@ export function Game() {
       if (action === 'reveal') {
         if (phaseNow === 'ready') touchApi.current.doFirstClick(current.index)
         else if (phaseNow === 'playing') touchApi.current.doReveal(current.index)
+      } else if (action === 'flag' && phaseNow === 'playing') {
+        touchApi.current.doFlag(current.index)
       } else if (action === 'chord' && phaseNow === 'playing') {
         touchApi.current.doChord(current.index)
       }
@@ -1057,6 +1071,8 @@ export function Game() {
           pattern={pattern}
           undo={canUndo}
           onUndo={() => dispatch({ type: 'undo' })}
+          covered={covered}
+          onShowBoard={() => setBoardShown(true)}
         />
       </div>
 

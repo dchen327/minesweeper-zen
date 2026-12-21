@@ -97,19 +97,38 @@ button { -webkit-tap-highlight-color: transparent; }
 .banner { flex: 0 0 auto; }
 
 .header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: flex;
+  justify-content: space-between;
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
   min-width: 0;
 }
 
-.header > :first-child { justify-self: start; }
-.header > :last-child { justify-self: end; }
+.header > .counter { flex: none; }
+
+.header-side {
+  position: relative;
+  flex: none;
+}
+
+.header-side.balanced > .counter {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+}
+
+/* In normal flow, so the left side is always as wide as the timer on the right. */
+.header-balance {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 
 .header-center {
   display: flex;
+  min-width: 0;
   align-items: center;
   justify-content: center;
   gap: 6px;
@@ -118,10 +137,12 @@ button { -webkit-tap-highlight-color: transparent; }
 .face,
 .gear,
 .hint {
+  /* Shrink only when a four-digit timer leaves no room; counters never do. */
   width: 48px;
-  height: 48px;
+  flex: 0 1 auto;
+  min-width: 0;
+  aspect-ratio: 1;
   padding: 4px;
-  flex: none;
   background: var(--panel);
   border: 3px solid;
   border-color: var(--bevel-light) var(--bevel-dark) var(--bevel-dark) var(--bevel-light);
@@ -143,6 +164,27 @@ button { -webkit-tap-highlight-color: transparent; }
 .face-art,
 .gear svg,
 .hint svg { width: 100%; height: 100%; display: block; }
+
+.lost-cover {
+  position: fixed;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  background: #bdbdbd;
+}
+
+.lost-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lost-actions .btn {
+  min-width: 108px;
+  height: 44px;
+  font-size: 16px;
+  font-weight: 700;
+}
 
 .undo-mid {
   position: fixed;

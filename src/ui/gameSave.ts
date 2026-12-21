@@ -1,5 +1,6 @@
 import { createBoard, type Status } from '../engine/board'
 import { presetOf } from '../presets'
+import { MAX_SECONDS } from '../storage'
 import type { GameState } from './reducer'
 
 const KEY = 'minesweeper-zen.game'
@@ -35,7 +36,7 @@ export function snapshotGame(state: GameState, now: number): StoredGame | null {
   const { board } = state
   if (!board || (state.phase !== 'playing' && state.phase !== 'won' && state.phase !== 'lost')) return null
   const end = state.endedAt ?? now
-  const elapsed = state.startedAt == null ? 0 : Math.max(0, Math.min(999_000, end - state.startedAt))
+  const elapsed = state.startedAt == null ? 0 : Math.max(0, Math.min(MAX_SECONDS * 1000, end - state.startedAt))
   return {
     training: state.drill != null,
     width: board.width,
@@ -155,7 +156,7 @@ function readStored(value: unknown): StoredGame | null {
     mines: record.mines,
     status: record.status,
     hit: record.hit,
-    elapsed: Math.max(0, Math.min(999_000, Math.floor(record.elapsed))),
+    elapsed: Math.max(0, Math.min(MAX_SECONDS * 1000, Math.floor(record.elapsed))),
     mine: record.mine,
     revealed: record.revealed,
     flagged: record.flagged,

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { MAX_SECONDS } from '../storage'
 import { Counter } from './Counter'
 import { Face, type Mood } from './Face'
 import { GearIcon, LightbulbIcon } from './icons'
@@ -34,7 +35,15 @@ export function Header({
 }: Props) {
   return (
     <div className="header well">
-      <Counter value={minesLeft} label="Mines left" />
+      <div className={`header-side${training ? '' : ' balanced'}`}>
+        <Counter value={minesLeft} label="Mines left" />
+        {/* Invisible copy of the timer keeps both sides the same width, so the face stays centered past 999. */}
+        {!training && (
+          <div className="header-balance" aria-hidden>
+            <Timer startedAt={startedAt} endedAt={endedAt} running={running} />
+          </div>
+        )}
+      </div>
       <div className="header-center">
         <button
           type="button"
@@ -74,6 +83,6 @@ function Timer({
 
   const end = endedAt ?? (running ? now : (startedAt ?? 0))
   // `now` lags a fresh start by up to one tick, which would read as negative.
-  const seconds = startedAt == null ? 0 : Math.max(0, Math.min(999, Math.floor((end - startedAt) / 1000)))
-  return <Counter value={seconds} label="Elapsed seconds" />
+  const seconds = startedAt == null ? 0 : Math.max(0, Math.min(MAX_SECONDS, Math.floor((end - startedAt) / 1000)))
+  return <Counter value={seconds} label="Elapsed seconds" max={MAX_SECONDS} />
 }

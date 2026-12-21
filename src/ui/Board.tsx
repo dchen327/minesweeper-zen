@@ -18,6 +18,9 @@ type Props = {
   pattern: ReadonlySet<number>
   undo: boolean
   onUndo: () => void
+  /** Loss is covered until the player asks to see the mines. */
+  covered: boolean
+  onShowBoard: () => void
 }
 
 export function Board({
@@ -36,6 +39,8 @@ export function Board({
   pattern,
   undo,
   onUndo,
+  covered,
+  onShowBoard,
 }: Props) {
   const total = width * height
   const cells = []
@@ -43,7 +48,7 @@ export function Board({
     const revealed = board ? board.revealed[index] === 1 : false
     const flagged = board ? board.flagged[index] === 1 : false
     const mine = board ? board.mines[index] === 1 : false
-    const lost = board?.status === 'lost'
+    const lost = board?.status === 'lost' && !covered
     cells.push(
       <Cell
         key={index}
@@ -53,7 +58,7 @@ export function Board({
         marked={board ? board.marked[index] === 1 : false}
         pressed={pressed.has(index)}
         count={board ? board.counts[index]! : 0}
-        mine={mine}
+        mine={covered ? false : mine}
         exploded={lost && board!.hit === index}
         wrong={lost && flagged && !mine}
         lost={lost}
@@ -78,7 +83,21 @@ export function Board({
       >
         {cells}
       </div>
-      {undo && (
+      {covered && (
+        <div className="lost-cover" role="dialog" aria-label="Game over">
+          <div className="lost-actions">
+            {undo && (
+              <button type="button" className="btn" onClick={onUndo}>
+                Undo
+              </button>
+            )}
+            <button type="button" className="btn" onClick={onShowBoard}>
+              Show board
+            </button>
+          </div>
+        </div>
+      )}
+      {undo && !covered && (
         <button type="button" className="undo-mid" onClick={onUndo}>
           Undo
         </button>

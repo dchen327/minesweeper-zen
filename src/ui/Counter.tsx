@@ -14,8 +14,9 @@ const SHAPES: Record<string, number> = {
 
 const SEGMENTS = ['a', 'b', 'c', 'd', 'e', 'f', 'g'] as const
 
-export function formatCounter(value: number): string {
-  const clamped = Math.max(-99, Math.min(999, value | 0))
+/** Pads to three digits; values above 999 (up to `max`) grow a fourth. */
+export function formatCounter(value: number, max = 999): string {
+  const clamped = Math.max(-99, Math.min(max, value | 0))
   if (clamped < 0) return `-${String(-clamped).padStart(2, '0')}`
   return String(clamped).padStart(3, '0')
 }
@@ -31,10 +32,11 @@ function Digit({ char }: { char: string }) {
   )
 }
 
-export function Counter({ value, label }: { value: number; label: string }) {
+export function Counter({ value, label, max }: { value: number; label: string; max?: number }) {
+  const shown = formatCounter(value, max)
   return (
     <div className="counter" role="img" aria-label={`${label}: ${value}`}>
-      {[...formatCounter(value)].map((char, index) => <Digit key={index} char={char} />)}
+      {[...shown].map((char, index) => <Digit key={index} char={char} />)}
     </div>
   )
 }
