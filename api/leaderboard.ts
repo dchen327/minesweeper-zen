@@ -112,7 +112,8 @@ type Res = { status: (code: number) => Res; json: (body: unknown) => void; setHe
 export default async function handler(req: Req, res: Res) {
   try {
     if (req.method === 'GET') {
-      res.setHeader('Cache-Control', 'public, s-maxage=10, stale-while-revalidate=50')
+      res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate')
+      res.setHeader('Vercel-CDN-Cache-Control', 'max-age=10, stale-while-revalidate=50')
       const preset = String(req.query.preset ?? '') as Preset
       if (!PRESETS.includes(preset)) return res.status(400).json({ error: 'Unknown difficulty' })
       return res.status(200).json({ entries: await top(preset) })
