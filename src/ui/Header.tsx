@@ -73,6 +73,7 @@ function Timer({
   }, [running])
 
   const end = endedAt ?? (running ? now : (startedAt ?? 0))
-  const seconds = startedAt == null ? 0 : Math.min(999, Math.floor((end - startedAt) / 1000))
+  // `now` lags a fresh start by up to one tick, which would read as negative.
+  const seconds = startedAt == null ? 0 : Math.max(0, Math.min(999, Math.floor((end - startedAt) / 1000)))
   return <Counter value={seconds} label="Elapsed seconds" />
 }

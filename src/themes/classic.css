@@ -50,6 +50,8 @@ button:focus-visible, input:focus-visible {
   overflow: hidden;
 }
 
+button { -webkit-tap-highlight-color: transparent; }
+
 .btn {
   background: var(--panel);
   border: 2px solid;
@@ -164,11 +166,13 @@ button:focus-visible, input:focus-visible {
   border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
 }
 
+/* Zero width keeps the tray from widening the panel past the board; it still fills the panel. */
 .settings {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-width: 0;
+  width: 0;
+  min-width: 100%;
 }
 
 .settings-levels,
@@ -418,8 +422,8 @@ button:focus-visible, input:focus-visible {
   border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
 }
 
-.hint { margin: 12px 0; font-size: 13px; color: #333; }
-.hint.warn { color: #8d1d1d; }
+.dialog-note { margin: 12px 0; font-size: 13px; color: #333; }
+.dialog-note.warn { color: #8d1d1d; }
 
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 

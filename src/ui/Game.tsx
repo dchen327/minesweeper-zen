@@ -1054,7 +1054,7 @@ export function Game() {
 
       {failure && (
         <Dialog title="No board found" onClose={() => newGame()}>
-          <p className="hint">
+          <p className="dialog-note">
             {training
               ? 'Couldn’t find a practice position. Try again?'
               : 'Couldn’t find a no-guess board — lower the mine count?'}
