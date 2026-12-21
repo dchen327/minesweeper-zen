@@ -9,10 +9,12 @@ type Props = {
   best: BestTimes
   training: boolean
   sound: boolean
+  marks: boolean
   onPreset: (name: PresetName) => void
   onZoom: (zoom: number) => void
   onTraining: () => void
   onSound: () => void
+  onMarks: () => void
   onResetBest: () => void
 }
 
@@ -22,10 +24,12 @@ export function SettingsTray({
   best,
   training,
   sound,
+  marks,
   onPreset,
   onZoom,
   onTraining,
   onSound,
+  onMarks,
   onResetBest,
 }: Props) {
   return (
@@ -47,6 +51,9 @@ export function SettingsTray({
         </button>
         <button type="button" className="btn" aria-pressed={sound} onClick={onSound}>
           Sound
+        </button>
+        <button type="button" className="btn" aria-pressed={marks} onClick={onMarks}>
+          Marks (?)
         </button>
       </div>
       <label className="zoom">

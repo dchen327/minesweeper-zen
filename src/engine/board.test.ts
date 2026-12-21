@@ -71,6 +71,22 @@ describe('board', () => {
     expect(toggleFlag(revealed, 3)).toBe(revealed)
   })
 
+  it('cycles flag, question mark, hidden when marks are on, and marks never block a reveal or chord', () => {
+    const board = craft(3, 3, [4], [0])
+    const flagged = toggleFlag(board, 1, true)
+    const marked = toggleFlag(flagged, 1, true)
+    expect([marked.flagged[1], marked.marked[1]]).toEqual([0, 1])
+    const cleared = toggleFlag(marked, 1, true)
+    expect([cleared.flagged[1], cleared.marked[1]]).toEqual([0, 0])
+    expect(toggleFlag(marked, 1, false).marked[1]).toBe(0)
+    expect(toggleFlag(flagged, 1, false).marked[1]).toBe(0)
+
+    expect(revealCell(marked, 1).revealed[1]).toBe(1)
+    const ready = revealCell(toggleFlag(toggleFlag(toggleFlag(board, 4), 2, true), 2, true), 1)
+    expect(ready.marked[2]).toBe(1)
+    expect(chord(ready, 1).revealed[2]).toBe(1)
+  })
+
   it('chords when the flags match, and does nothing when they do not', () => {
     const ready = craft(3, 3, [4], [0], [4])
     const opened = chord(ready, 0)

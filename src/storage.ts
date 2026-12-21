@@ -14,6 +14,7 @@ export type SaveData = {
   last: Config
   training: boolean
   sound: boolean
+  marks: boolean
 }
 
 export function defaultSave(): SaveData {
@@ -23,6 +24,7 @@ export function defaultSave(): SaveData {
     last: configFromPreset('intermediate'),
     training: false,
     sound: false,
+    marks: false,
   }
 }
 
@@ -67,6 +69,7 @@ function sanitize(value: unknown): SaveData {
   if (last) base.last = last
   if (record.training === true) base.training = true
   if (record.sound === true) base.sound = true
+  if (record.marks === true) base.marks = true
   return base
 }
 

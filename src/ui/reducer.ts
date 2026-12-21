@@ -37,7 +37,7 @@ export type Action =
     }
   | { type: 'failed' }
   | { type: 'reveal'; index: number; now: number }
-  | { type: 'flag'; index: number; now: number }
+  | { type: 'flag'; index: number; now: number; marks?: boolean }
   | { type: 'chord'; index: number; now: number }
   | { type: 'undo' }
   | { type: 'pause'; ms: number }
@@ -90,7 +90,7 @@ export function reducer(state: GameState, action: Action): GameState {
     }
     case 'flag': {
       if (state.phase !== 'playing' || !state.board) return state
-      const board = toggleFlag(state.board, action.index)
+      const board = toggleFlag(state.board, action.index, action.marks)
       if (board === state.board) return state
       return remember(state, afterMove(state, board, action.now))
     }

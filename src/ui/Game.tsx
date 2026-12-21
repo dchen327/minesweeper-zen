@@ -87,6 +87,9 @@ export function Game() {
   const [training, setTraining] = useState(trainingOn)
   const trainingRef = useRef(trainingOn)
   const [sound, setSound] = useState(saved.current.sound)
+  const [marks, setMarks] = useState(saved.current.marks)
+  const marksRef = useRef(marks)
+  marksRef.current = marks
   const [best, setBest] = useState<BestTimes>(saved.current.best)
   const [newBest, setNewBest] = useState<number | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -517,7 +520,7 @@ export function Game() {
 
   function doFlag(index: number) {
     if (stateRef.current.phase !== 'playing') return
-    dispatch({ type: 'flag', index, now: Date.now() })
+    dispatch({ type: 'flag', index, now: Date.now(), marks: marksRef.current })
   }
 
   function doChord(index: number) {
@@ -1021,6 +1024,11 @@ export function Game() {
               }
               setSound(next)
               persist({ sound: next })
+            }}
+            marks={marks}
+            onMarks={() => {
+              setMarks(!marks)
+              persist({ marks: !marks })
             }}
             onResetBest={() => {
               const cleared = { beginner: null, intermediate: null, expert: null }

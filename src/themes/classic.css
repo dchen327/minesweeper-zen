@@ -303,6 +303,8 @@ button { -webkit-tap-highlight-color: transparent; }
   z-index: 1;
 }
 
+.mark { color: #1a1a1a; }
+
 .n1 { color: var(--n1); }
 .n2 { color: var(--n2); }
 .n3 { color: var(--n3); }

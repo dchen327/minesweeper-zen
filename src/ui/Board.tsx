@@ -50,6 +50,7 @@ export function Board({
         index={index}
         revealed={revealed}
         flagged={flagged}
+        marked={board ? board.marked[index] === 1 : false}
         pressed={pressed.has(index)}
         count={board ? board.counts[index]! : 0}
         mine={mine}

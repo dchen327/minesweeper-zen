@@ -5,6 +5,7 @@ type Props = {
   index: number
   revealed: boolean
   flagged: boolean
+  marked: boolean
   pressed: boolean
   count: number
   mine: boolean
@@ -18,6 +19,7 @@ function label(props: Props): string {
   if (props.exploded || (props.lost && props.mine && !props.flagged)) return 'Mine'
   if (props.wrong) return 'Wrong flag'
   if (props.flagged) return 'Flag'
+  if (props.marked && !props.revealed && !props.lost) return 'Question mark'
   if (props.revealed) {
     const name = props.count === 0 ? 'Empty' : String(props.count)
     return props.pattern ? `${name}, highlighted` : name
@@ -29,6 +31,7 @@ export const Cell = memo(function Cell(props: Props) {
   const { index, revealed, flagged, pressed, count, exploded, wrong, pattern } = props
   const showFlag = flagged && !wrong
   const showMine = exploded || wrong || (props.lost && props.mine && !flagged)
+  const showMark = props.marked && !revealed && !flagged && !showMine
   const open = revealed
   const down = pressed && !open && !flagged
   const className = [
@@ -45,7 +48,7 @@ export const Cell = memo(function Cell(props: Props) {
   return (
     <div className={className} data-i={index} role="gridcell" aria-label={label(props)}>
       <label className="cell-hit" htmlFor="ios-flag-switch" aria-hidden="true" />
-      {showMine ? <MineIcon crossed={wrong} /> : showFlag ? <FlagIcon /> : open && count > 0 ? count : null}
+      {showMine ? <MineIcon crossed={wrong} /> : showFlag ? <FlagIcon /> : showMark ? <span className="mark">?</span> : open && count > 0 ? count : null}
     </div>
   )
 })

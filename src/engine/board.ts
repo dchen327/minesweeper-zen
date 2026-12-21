@@ -8,6 +8,8 @@ export type Board = {
   counts: Uint8Array
   revealed: Uint8Array
   flagged: Uint8Array
+  /** Question marks: notes only, ignored by reveal, chord and the mine counter. */
+  marked: Uint8Array
   status: Status
   /** Mine that ended the game, or -1. */
   hit: number
@@ -69,6 +71,7 @@ export function createBoard(width: number, height: number, mines: Uint8Array): B
     counts: computeCounts(width, height, copy),
     revealed: new Uint8Array(copy.length),
     flagged: new Uint8Array(copy.length),
+    marked: new Uint8Array(copy.length),
     status: 'playing',
     hit: -1,
   }
@@ -102,12 +105,21 @@ export function revealCell(board: Board, index: number): Board {
   return finish({ ...board, revealed })
 }
 
-export function toggleFlag(board: Board, index: number): Board {
+/** Hidden → flag → question mark (when `marks` is on) → hidden. */
+export function toggleFlag(board: Board, index: number, marks = false): Board {
   if (board.status !== 'playing') return board
   if (board.revealed[index]) return board
   const flagged = board.flagged.slice()
-  flagged[index] = flagged[index] ? 0 : 1
-  return { ...board, flagged }
+  const marked = board.marked.slice()
+  if (flagged[index]) {
+    flagged[index] = 0
+    marked[index] = marks ? 1 : 0
+  } else if (marked[index]) {
+    marked[index] = 0
+  } else {
+    flagged[index] = 1
+  }
+  return { ...board, flagged, marked }
 }
 
 export function chord(board: Board, index: number): Board {

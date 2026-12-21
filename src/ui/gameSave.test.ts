@@ -47,6 +47,15 @@ describe('saved game', () => {
     expect(restored!.endedAt).toBeNull()
   })
 
+  it('keeps question marks, and loads saves made before marks existed', () => {
+    const state = playing()
+    const board = toggleFlag(toggleFlag(state.board!, 79, true), 79, true)
+    const stored = snapshotGame({ ...state, board }, 6_500)!
+    expect(restoreGame(stored, 20_000)!.board!.marked[79]).toBe(1)
+    const { marked: _, ...older } = stored
+    expect(restoreGame(older, 20_000)!.board!.marked.every((bit) => bit === 0)).toBe(true)
+  })
+
   it('keeps a finished game at the time it ended', () => {
     const state = reducer(playing(), { type: 'reveal', index: 70, now: 9_000 })
     expect(state.phase).toBe('lost')

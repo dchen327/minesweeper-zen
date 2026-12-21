@@ -17,6 +17,7 @@ type StoredGame = {
   mine: number[]
   revealed: number[]
   flagged: number[]
+  marked?: number[]
   drillSafe: number[] | null
   drillMine: number[] | null
   previous: StoredPrevious | null
@@ -27,6 +28,7 @@ type StoredPrevious = {
   hit: number
   revealed: number[]
   flagged: number[]
+  marked?: number[]
 }
 
 export function snapshotGame(state: GameState, now: number): StoredGame | null {
@@ -45,6 +47,7 @@ export function snapshotGame(state: GameState, now: number): StoredGame | null {
     mine: [...board.mines],
     revealed: [...board.revealed],
     flagged: [...board.flagged],
+    marked: [...board.marked],
     drillSafe: state.drill ? [...state.drill.safe] : null,
     drillMine: state.drill ? [...state.drill.mine] : null,
     previous: storedPrevious(state),
@@ -60,6 +63,7 @@ function storedPrevious(state: GameState): StoredPrevious | null {
     hit: previous.phase === 'lost' ? previous.board.hit : -1,
     revealed: [...previous.board.revealed],
     flagged: [...previous.board.flagged],
+    marked: [...previous.board.marked],
   }
 }
 
@@ -76,6 +80,8 @@ export function restoreGame(value: unknown, now: number): GameState | null {
   let mineCount = 0
   for (let i = 0; i < total; i++) if (mine[i]) mineCount++
   if (mineCount !== stored.mines) return null
+  const marked = bits(stored.marked, total) ?? new Uint8Array(total)
+  for (let i = 0; i < total; i++) if (revealed[i] || flagged[i]) marked[i] = 0
   for (let i = 0; i < total; i++) if (revealed[i]) flagged[i] = 0
   if (stored.status === 'lost') {
     if (stored.hit < 0 || stored.hit >= total || !mine[stored.hit]) return null
@@ -94,6 +100,7 @@ export function restoreGame(value: unknown, now: number): GameState | null {
       ...board,
       revealed,
       flagged,
+      marked,
       status: stored.status,
       hit: stored.status === 'lost' ? stored.hit : -1,
     },
@@ -113,11 +120,13 @@ function readPrevious(stored: StoredPrevious | null, board: ReturnType<typeof cr
   if (!revealed || !flagged) return null
   if ([...revealed].some((open, index) => open && board.mines[index])) return null
   for (let i = 0; i < revealed.length; i++) if (revealed[i]) flagged[i] = 0
+  const marked = bits(stored.marked, board.mines.length) ?? new Uint8Array(board.mines.length)
+  for (let i = 0; i < marked.length; i++) if (revealed[i] || flagged[i]) marked[i] = 0
   return {
     phase: 'playing' as const,
     startedAt,
     endedAt: null,
-    board: { ...board, revealed, flagged, status: 'playing' as const, hit: -1 },
+    board: { ...board, revealed, flagged, marked, status: 'playing' as const, hit: -1 },
   }
 }
 
@@ -150,6 +159,7 @@ function readStored(value: unknown): StoredGame | null {
     mine: record.mine,
     revealed: record.revealed,
     flagged: record.flagged,
+    marked: Array.isArray(record.marked) ? record.marked : undefined,
     drillSafe: Array.isArray(record.drillSafe) ? record.drillSafe : null,
     drillMine: Array.isArray(record.drillMine) ? record.drillMine : null,
     previous: readStoredPrevious(record.previous),
@@ -166,6 +176,7 @@ function readStoredPrevious(value: unknown): StoredPrevious | null {
     hit: record.hit,
     revealed: record.revealed,
     flagged: record.flagged,
+    marked: Array.isArray(record.marked) ? record.marked : undefined,
   }
 }
 
