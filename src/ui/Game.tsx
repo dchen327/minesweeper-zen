@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { flagCount, neighborTable } from '../engine/board'
-import type { GenerateRequest, GenerateResult } from '../engine/generator'
+import { generate, type GenerateRequest, type GenerateResult } from '../engine/generator'
 import type { TrainingRequest, TrainingResult } from '../engine/generator.worker'
-import type { TrainingSize } from '../engine/training'
+import { dealTraining as findTrainingDeal, type TrainingSize } from '../engine/training'
 import { spaceAction, touchAction } from '../engine/input'
 import { safeHint } from '../engine/solver'
 import { placeMines } from '../engine/placement'
@@ -21,6 +21,49 @@ import type { Mood } from './Face'
 const LONG_PRESS_MS = 450
 const TOUCH_SLOP = 12
 const TRAINING_BUDGET_MS = 1500
+const GENERATE_BUDGET_MS = 1500
+const GENERATE_WORKERS = 2
+/** Kept short because it blocks the page. */
+const FALLBACK_BUDGET_MS = 600
+/** How long past its budget a worker may go before it counts as stalled. */
+const WORKER_GRACE_MS = 2500
+
+type Stoppable = { terminate: () => void }
+
+type PrefetchSlot = {
+  size: TrainingSize
+  worker: Stoppable | null
+  result: TrainingResult | null
+  waiter: ((result: TrainingResult) => void) | null
+}
+
+/** Exactly one of `onResult` or `onFail` runs, and `onFail` covers load errors and stalls. */
+function startWorker<T>(request: unknown, budgetMs: number, onResult: (data: T) => void, onFail: () => void): Stoppable {
+  let worker: Worker
+  try {
+    worker = new Worker(new URL('../engine/generator.worker.ts', import.meta.url), { type: 'module' })
+  } catch {
+    const timer = window.setTimeout(onFail, 0)
+    return { terminate: () => window.clearTimeout(timer) }
+  }
+  let done = false
+  const finish = (then: () => void) => {
+    if (done) return
+    done = true
+    window.clearTimeout(timer)
+    worker.terminate()
+    then()
+  }
+  const timer = window.setTimeout(() => finish(onFail), budgetMs + WORKER_GRACE_MS)
+  worker.onmessage = (event: MessageEvent<T>) => finish(() => onResult(event.data))
+  worker.onerror = (event) => {
+    event.preventDefault()
+    finish(onFail)
+  }
+  worker.onmessageerror = () => finish(onFail)
+  worker.postMessage(request)
+  return worker
+}
 
 /** Training plays at Expert size when Expert was the last board picked, otherwise Intermediate. */
 function trainingSizeOf(save: SaveData): TrainingSize {
@@ -55,8 +98,8 @@ export function Game() {
   stateRef.current = state
   const saveRef = useRef<SaveData>(saved.current)
   const tokenRef = useRef(0)
-  const workerRef = useRef<Worker | null>(null)
-  const prefetchRef = useRef<{ size: TrainingSize; worker: Worker | null; result: TrainingResult | null } | null>(null)
+  const workersRef = useRef<Stoppable[]>([])
+  const prefetchRef = useRef<PrefetchSlot | null>(null)
   const hoverRef = useRef<number | null>(null)
   const gridRef = useRef<HTMLDivElement>(null)
   const touchLock = useRef(0)
@@ -241,7 +284,13 @@ export function Game() {
     }
   }, [hoverRef])
 
-  useEffect(() => () => workerRef.current?.terminate(), [])
+  useEffect(
+    () => () => {
+      stopWorkers()
+      stopPrefetch()
+    },
+    [],
+  )
 
   useEffect(() => {
     if (!settingsOpen) return
@@ -277,7 +326,7 @@ export function Game() {
 
   function newGame(next = stateRef.current.config) {
     tokenRef.current += 1
-    workerRef.current?.terminate()
+    stopWorkers()
     scored.current = null
     setNewBest(null)
     clearGesture()
@@ -288,26 +337,28 @@ export function Game() {
     dispatch({ type: 'new', config: next })
   }
 
-  function requestTraining(size: TrainingSize, onResult: (result: TrainingResult) => void): Worker {
-    const worker = new Worker(new URL('../engine/generator.worker.ts', import.meta.url), { type: 'module' })
-    worker.onmessage = (event: MessageEvent<TrainingResult>) => onResult(event.data)
+  function stopWorkers() {
+    for (const worker of workersRef.current) worker.terminate()
+    workersRef.current = []
+  }
+
+  /** Training deal from a worker, or on this thread when the worker cannot load or stalls. */
+  function requestTraining(size: TrainingSize, onResult: (result: TrainingResult) => void): Stoppable {
     const request: TrainingRequest = { kind: 'training', seed: randomSeed(), budgetMs: TRAINING_BUDGET_MS, size }
-    worker.postMessage(request)
-    return worker
+    return startWorker<TrainingResult>(request, TRAINING_BUDGET_MS, onResult, () => {
+      const deal = findTrainingDeal(randomSeed(), FALLBACK_BUDGET_MS, size)
+      onResult(deal ? { ok: true, kind: 'training', ...deal } : { ok: false, kind: 'training' })
+    })
   }
 
   /** The next board is searched while this one is played, so Next does not wait. */
   function prefetchTraining(size: TrainingSize) {
     stopPrefetch()
-    const slot: { size: TrainingSize; worker: Worker | null; result: TrainingResult | null } = {
-      size,
-      worker: null,
-      result: null,
-    }
+    const slot: PrefetchSlot = { size, worker: null, result: null, waiter: null }
     slot.worker = requestTraining(size, (result) => {
-      slot.result = result
-      slot.worker?.terminate()
       slot.worker = null
+      slot.result = result
+      slot.waiter?.(result)
     })
     prefetchRef.current = slot
   }
@@ -319,8 +370,7 @@ export function Game() {
 
   function takeTraining(token: number, size: TrainingSize, result: TrainingResult) {
     if (token !== tokenRef.current) return
-    workerRef.current?.terminate()
-    workerRef.current = null
+    stopWorkers()
     if (!result.ok) {
       dispatch({ type: 'failed' })
       return
@@ -338,8 +388,7 @@ export function Game() {
 
   function dealTraining() {
     const token = ++tokenRef.current
-    workerRef.current?.terminate()
-    workerRef.current = null
+    stopWorkers()
     scored.current = null
     setNewBest(null)
     clearGesture()
@@ -353,12 +402,12 @@ export function Game() {
     }
     if (ready && ready.size === size && ready.worker) {
       prefetchRef.current = null
-      workerRef.current = ready.worker
-      ready.worker.onmessage = (event: MessageEvent<TrainingResult>) => takeTraining(token, size, event.data)
+      workersRef.current = [ready.worker]
+      ready.waiter = (result) => takeTraining(token, size, result)
       return
     }
     stopPrefetch()
-    workerRef.current = requestTraining(size, (result) => takeTraining(token, size, result))
+    workersRef.current = [requestTraining(size, (result) => takeTraining(token, size, result))]
   }
 
   function choosePreset(name: PresetName) {
@@ -382,38 +431,49 @@ export function Game() {
     }
   }
 
-  function runGenerate(token: number, index: number, seed: number, attempt: number) {
-    workerRef.current?.terminate()
-    const worker = new Worker(new URL('../engine/generator.worker.ts', import.meta.url), { type: 'module' })
-    workerRef.current = worker
+  /**
+   * Several workers search with different seeds and the first board found wins.
+   * A worker that cannot load or stalls hands its search to this thread, so the
+   * game never waits on a worker forever.
+   */
+  function runGenerate(token: number, index: number, attempt: number) {
+    stopWorkers()
     const current = stateRef.current.config
-    worker.onmessage = (event: MessageEvent<GenerateResult>) => {
-      if (token !== tokenRef.current) return
-      if (!event.data.ok) {
-        if (attempt === 0) {
-          runGenerate(token, index, randomSeed(), 1)
-          return
-        }
-        dispatch({ type: 'failed' })
-        return
-      }
-      dispatch({ type: 'generated', mines: event.data.mines, now: Date.now() })
-    }
-    const request: GenerateRequest = {
+    const request = (budgetMs: number): GenerateRequest => ({
       width: current.width,
       height: current.height,
       mineCount: current.mines,
       firstClick: index,
-      seed,
-      budgetMs: 1500,
+      seed: randomSeed(),
+      budgetMs,
+    })
+    let pending = GENERATE_WORKERS
+    let settled = false
+    const accept = (result: GenerateResult) => {
+      if (settled || token !== tokenRef.current) return
+      if (result.ok) {
+        settled = true
+        stopWorkers()
+        dispatch({ type: 'generated', mines: result.mines, now: Date.now() })
+        return
+      }
+      pending -= 1
+      if (pending > 0) return
+      settled = true
+      if (attempt === 0) runGenerate(token, index, 1)
+      else dispatch({ type: 'failed' })
     }
-    worker.postMessage(request)
+    workersRef.current = Array.from({ length: GENERATE_WORKERS }, () =>
+      startWorker<GenerateResult>(request(GENERATE_BUDGET_MS), GENERATE_BUDGET_MS, accept, () =>
+        accept(generate(request(FALLBACK_BUDGET_MS))),
+      ),
+    )
   }
 
   function doFirstClick(index: number) {
     const token = ++tokenRef.current
     dispatch({ type: 'begin', index })
-    runGenerate(token, index, randomSeed(), 0)
+    runGenerate(token, index, 0)
   }
 
   function showPattern() {
