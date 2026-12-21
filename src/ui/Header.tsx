@@ -51,7 +51,7 @@ export function Header({
           <LightbulbIcon />
         </button>
       </div>
-      {training ? <Counter label="Training" text="TRN" /> : <Timer startedAt={startedAt} endedAt={endedAt} running={running} />}
+      {training ? <Counter label="Training" value={999} /> : <Timer startedAt={startedAt} endedAt={endedAt} running={running} />}
     </div>
   )
 }

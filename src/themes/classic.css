@@ -199,18 +199,6 @@ button { -webkit-tap-highlight-color: transparent; }
   border-color: #801818 #ff5a5a #ff5a5a #801818;
 }
 
-.counter-text {
-  box-sizing: border-box;
-  width: 80px;
-  height: 50px;
-  align-items: center;
-  justify-content: center;
-  color: #ff2b2b;
-  font: 700 22px/1 Arial, sans-serif;
-  letter-spacing: 1px;
-  text-shadow: 0 0 5px rgba(255, 40, 40, 0.75);
-}
-
 .digit {
   position: relative;
   width: 20px;
