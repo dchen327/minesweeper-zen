@@ -909,6 +909,7 @@ export function Game() {
           onToggleSettings={() => setSettingsOpen((open) => !open)}
           canHint={phase === 'playing' && board != null}
           onHint={showPattern}
+          training={training}
         />
         {settingsOpen && (
           <SettingsTray

@@ -713,6 +713,33 @@ export function solvePath(board: Board, start: number): SolveStep[] | null {
   }
 
   if (!open(start)) return null
+  return stepsFrom(board, revealed, knownMine, table)
+}
+
+/** The steps left from the board's current position, or null if it needs a guess. */
+export function solveRest(board: Board): SolveStep[] | null {
+  const table = neighborTable(board.width, board.height)
+  return stepsFrom(board, board.revealed.slice(), board.flagged.slice(), table)
+}
+
+function stepsFrom(board: Board, revealed: Uint8Array, knownMine: Uint8Array, table: number[][]): SolveStep[] | null {
+  const n = board.mines.length
+  const open = (index: number): boolean => {
+    const stack = [index]
+    while (stack.length) {
+      const current = stack.pop()!
+      if (revealed[current] || knownMine[current]) continue
+      if (board.mines[current]) return false
+      revealed[current] = 1
+      if (board.counts[current] === 0) {
+        for (const next of table[current]!) {
+          if (knownMine[next]) return false
+          if (!revealed[next]) stack.push(next)
+        }
+      }
+    }
+    return true
+  }
   const steps: SolveStep[] = []
   for (let guard = 0; guard < n; guard++) {
     let hidden = 0
@@ -737,7 +764,7 @@ export function solvePath(board: Board, start: number): SolveStep[] | null {
 }
 
 /**
- * The next cells that are safe to open, as one nearby group. Mines the player
+ * One cell that is safe to open next. Mines the player
  * has not flagged are worked out silently, so the hint never points at a mine.
  */
 export function safeHint(board: Board): number[] {
@@ -748,28 +775,11 @@ export function safeHint(board: Board): number[] {
   for (let guard = 0; guard < n; guard++) {
     const step = nextStep(board, board.revealed, knownMine, table)
     if (step === 'inconsistent' || step == null) return []
-    if (step.safe.length > 0) return nearbyGroup(step.safe, board.width)
+    if (step.safe.length > 0) return [Math.min(...step.safe)]
     if (step.mine.length === 0) return []
     for (const mine of step.mine) knownMine[mine] = 1
   }
   return []
-}
-
-function nearbyGroup(cells: number[], width: number): number[] {
-  const left = new Set(cells)
-  const start = Math.min(...cells)
-  const group = [start]
-  left.delete(start)
-  for (let i = 0; i < group.length; i++) {
-    const x = group[i]! % width
-    const y = Math.floor(group[i]! / width)
-    for (const cell of [...left]) {
-      if (Math.max(Math.abs(cell % width - x), Math.abs(Math.floor(cell / width) - y)) > 1) continue
-      group.push(cell)
-      left.delete(cell)
-    }
-  }
-  return group.sort((a, b) => a - b)
 }
 
 function countIsPossible(count: number, others: Uint8Array, remaining: number, interior: number): boolean {

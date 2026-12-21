@@ -2,7 +2,25 @@ import { describe, expect, it } from 'vitest'
 import { configFromPreset } from '../presets'
 import { initialState, reducer } from '../ui/reducer'
 import { createBoard, neighborTable } from './board'
+import { mulberry32 } from './rng'
+import { solveRest } from './solver'
 import { dealTraining, type TrainingDeal, type TrainingSize } from './training'
+
+/** Replays the deal and reports whether any step left needs the mine count. */
+function restNeedsCount(deal: TrainingDeal, size: TrainingSize): boolean {
+  const { width, height } = configFromPreset(size)
+  const board = createBoard(width, height, deal.mines)
+  board.revealed.set(deal.revealed)
+  board.flagged.set(deal.flagged)
+  const steps = solveRest(board)
+  expect(steps).not.toBeNull()
+  return steps!.some((step) => step.kind === 'count')
+}
+
+/** A seed whose deal asks for a mine-count finish, or one that asks for none. */
+function seedWanting(count: boolean): number {
+  for (let seed = 1; ; seed++) if (mulberry32(seed)() < 0.75 === count) return seed
+}
 
 function hasEasyMove(deal: TrainingDeal, size: TrainingSize): boolean {
   const { width, height } = configFromPreset(size)
@@ -29,9 +47,10 @@ describe('training deals', () => {
     ['expert', 1500],
   ] as const) {
     it(`starts a ${size} board past the easy part, with several hard spots left`, () => {
-      const deal = dealTraining(3, budget, size)
+      const deal = dealTraining(seedWanting(true), budget, size)
       expect(deal).not.toBeNull()
       if (!deal) return
+      expect(deal.count).toBe(true)
       const { width, height, mines } = configFromPreset(size)
       expect(deal.mines.length).toBe(width * height)
 
@@ -50,6 +69,18 @@ describe('training deals', () => {
       expect(deal.spots).toBeGreaterThanOrEqual(3)
       expect(deal.hard).toBeGreaterThan(deal.easy)
       expect(hasEasyMove(deal, size)).toBe(false)
+      expect(restNeedsCount(deal, size)).toBe(deal.count)
+    }, 10_000)
+
+    it(`can finish a ${size} board on patterns alone, with no mine count`, () => {
+      const deal = dealTraining(seedWanting(false), budget, size)
+      expect(deal).not.toBeNull()
+      if (!deal) return
+      expect(deal.count).toBe(false)
+      expect(deal.spots).toBeGreaterThanOrEqual(2)
+      expect(deal.hard).toBeGreaterThan(deal.easy)
+      expect(hasEasyMove(deal, size)).toBe(false)
+      expect(restNeedsCount(deal, size)).toBe(false)
     }, 10_000)
   }
 

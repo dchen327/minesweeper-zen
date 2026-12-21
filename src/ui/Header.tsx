@@ -15,6 +15,7 @@ type Props = {
   onToggleSettings: () => void
   canHint: boolean
   onHint: () => void
+  training: boolean
 }
 
 export function Header({
@@ -29,6 +30,7 @@ export function Header({
   onToggleSettings,
   canHint,
   onHint,
+  training,
 }: Props) {
   return (
     <div className="header well">
@@ -49,7 +51,7 @@ export function Header({
           <LightbulbIcon />
         </button>
       </div>
-      <Timer startedAt={startedAt} endedAt={endedAt} running={running} />
+      {training ? <Counter label="Training" text="TRN" /> : <Timer startedAt={startedAt} endedAt={endedAt} running={running} />}
     </div>
   )
 }

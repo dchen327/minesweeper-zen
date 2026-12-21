@@ -31,13 +31,11 @@ function Digit({ char }: { char: string }) {
   )
 }
 
-export function Counter({ value, label }: { value: number; label: string }) {
-  const text = formatCounter(value)
+export function Counter({ value, label, text }: { value?: number; label: string; text?: string }) {
+  const shown = text ?? formatCounter(value ?? 0)
   return (
-    <div className="counter" role="img" aria-label={`${label}: ${value}`}>
-      {[...text].map((char, index) => (
-        <Digit key={index} char={char} />
-      ))}
+    <div className={`counter${text ? ' counter-text' : ''}`} role="img" aria-label={text ? `${label}: ${text}` : `${label}: ${value}`}>
+      {text ?? [...shown].map((char, index) => <Digit key={index} char={char} />)}
     </div>
   )
 }
