@@ -13,7 +13,7 @@ import { Board } from './Board'
 import { Dialog } from './Dialog'
 import { Header } from './Header'
 import { LeaderboardDialog } from './Leaderboard'
-import { finishRun, pauseRun, resumeRun, startRun } from './leaderboard'
+import { finishRun, pauseRun, prefetchLeaderboards, resumeRun, startRun } from './leaderboard'
 import { TopScoreDialog } from './TopScore'
 import { loadGame, writeGame } from './gameSave'
 import { initialState, reducer } from './reducer'
@@ -175,6 +175,10 @@ export function Game() {
   useEffect(() => {
     setPattern(new Set())
   }, [board])
+
+  useEffect(() => {
+    prefetchLeaderboards()
+  }, [])
 
   useEffect(() => {
     if (!resumed.current) {

@@ -6,7 +6,7 @@ export const NAME_MAX = 12
 
 async function read(response: Response) {
   const body = (await response.json()) as { error?: string }
-  if (!response.ok) throw new Error(body.error ?? 'Leaderboard unavailable')
+  if (!response.ok) throw new Error('Leaderboard unavailable')
   return body
 }
 
@@ -22,8 +22,37 @@ async function post(body: Record<string, unknown>) {
 }
 
 export async function fetchTop(preset: PresetName): Promise<LeaderEntry[]> {
-  const body = (await read(await fetch(`/api/leaderboard?preset=${preset}`, { cache: 'no-store' }))) as { entries: LeaderEntry[] }
+  // Give up rather than spin forever on a stalled request.
+  let response: Response
+  try {
+    response = await fetch(`/api/leaderboard?preset=${preset}`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
+  } catch {
+    throw new Error('Leaderboard unavailable')
+  }
+  const body = (await read(response)) as { entries: LeaderEntry[] }
+  cache.set(preset, body.entries)
   return body.entries
+}
+
+const cache = new Map<PresetName, LeaderEntry[]>()
+const pending = new Map<PresetName, Promise<LeaderEntry[]>>()
+
+export function cachedTop(preset: PresetName): LeaderEntry[] | undefined {
+  return cache.get(preset)
+}
+
+/** Loads a board once, sharing an in-flight request between callers. */
+export function loadTop(preset: PresetName): Promise<LeaderEntry[]> {
+  const running = pending.get(preset)
+  if (running) return running
+  const request = fetchTop(preset).finally(() => pending.delete(preset))
+  pending.set(preset, request)
+  return request
+}
+
+/** Warms every board, and the serverless function, as soon as the page opens. */
+export function prefetchLeaderboards(): void {
+  for (const preset of ['beginner', 'intermediate', 'expert'] as const) loadTop(preset).catch(() => {})
 }
 
 /** Opens a server-timed run. The server, not the page, decides the final time. */

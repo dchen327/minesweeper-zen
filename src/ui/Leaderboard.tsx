@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { PRESETS, type PresetName } from '../presets'
 import type { BestLists } from '../storage'
 import { Dialog } from './Dialog'
-import { fetchTop, type LeaderEntry } from './leaderboard'
+import { cachedTop, loadTop, type LeaderEntry } from './leaderboard'
 
 const ORDER: PresetName[] = ['beginner', 'intermediate', 'expert']
 
@@ -22,14 +22,14 @@ export function LeaderboardList({ entries, highlightId }: { entries: LeaderEntry
 
 export function LeaderboardDialog({ initial, scores, onClose }: { initial: PresetName; scores: BestLists; onClose: () => void }) {
   const [preset, setPreset] = useState<PresetName>(initial)
-  const [entries, setEntries] = useState<LeaderEntry[] | null>(null)
+  const [entries, setEntries] = useState<LeaderEntry[] | null>(cachedTop(preset) ?? null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let live = true
-    setEntries(null)
+    setEntries(cachedTop(preset) ?? null)
     setError(null)
-    fetchTop(preset)
+    loadTop(preset)
       .then((entries) => live && setEntries(entries))
       .catch((reason: Error) => live && setError(reason.message))
     return () => {
@@ -37,11 +37,15 @@ export function LeaderboardDialog({ initial, scores, onClose }: { initial: Prese
     }
   }, [preset])
 
+  function pick(name: PresetName) {
+    setPreset(name)
+  }
+
   return (
     <Dialog title="Leaderboard" onClose={onClose}>
       <div className="leader-tabs" role="group" aria-label="Difficulty">
         {ORDER.map((name) => (
-          <button key={name} type="button" className="btn" aria-pressed={preset === name} onClick={() => setPreset(name)}>
+          <button key={name} type="button" className="btn" aria-pressed={preset === name} onClick={() => pick(name)}>
             {PRESETS[name].label}
           </button>
         ))}
