@@ -7,16 +7,26 @@ type Props = {
 }
 
 export function Face({ mood, onClick, onPressChange }: Props) {
+  // Start the new game on release rather than on click. Pressing the face
+  // re-renders it (the surprised look), and phones sometimes drop the click
+  // that should follow a re-render between finger down and finger up.
   return (
     <button
       type="button"
       className="face"
       aria-label="New game"
       title="New game (F2)"
-      onClick={onClick}
-      onMouseDown={() => onPressChange(true)}
-      onMouseUp={() => onPressChange(false)}
-      onMouseLeave={() => onPressChange(false)}
+      onClick={(event) => {
+        // Keyboard activation (Enter/Space) fires click with detail 0.
+        if (event.detail === 0) onClick()
+      }}
+      onPointerDown={() => onPressChange(true)}
+      onPointerUp={(event) => {
+        onPressChange(false)
+        if (event.button === 0) onClick()
+      }}
+      onPointerCancel={() => onPressChange(false)}
+      onPointerLeave={() => onPressChange(false)}
     >
       <svg viewBox="0 0 32 32" className="face-art" aria-hidden>
         <circle cx="16" cy="16" r="14" fill="#f6d32b" stroke="#c4a20a" strokeWidth="1" />
