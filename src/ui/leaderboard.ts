@@ -94,6 +94,11 @@ export function pauseRun(run: string): void {
   void post({ action: 'pause', run }).catch(() => {})
 }
 
+/** Tells the server this game used undo, so it can never be submitted. */
+export function undoRun(run: string): Promise<void> {
+  return post({ action: 'undo', run }).then(() => {})
+}
+
 export function resumeRun(run: string): void {
   void post({ action: 'resume', run }).catch(() => {})
 }

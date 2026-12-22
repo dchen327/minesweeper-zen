@@ -30,6 +30,8 @@ type Run = {
   finishedAt: number | null
   seconds: number | null
   submitted: boolean
+  /** Set once the player takes back a loss; such games never reach the leaderboard. */
+  undone?: boolean
 }
 
 type Entry = { id: string; name: string; seconds: number }
@@ -160,7 +162,17 @@ export default async function handler(req: Req, res: Res) {
       return res.status(200).json({ ok: true })
     }
 
+    if (body.action === 'undo') {
+      // One-way: a run marked undone can never qualify, whatever the page does later.
+      if (!run.undone) {
+        run.undone = true
+        await saveRun(id, run)
+      }
+      return res.status(200).json({ ok: true })
+    }
+
     if (body.action === 'finish') {
+      if (run.undone) return res.status(200).json({ seconds: null, qualifies: false })
       if (run.finishedAt == null) {
         run.seconds = elapsedSeconds(run, now)
         run.finishedAt = now
@@ -173,6 +185,7 @@ export default async function handler(req: Req, res: Res) {
     if (body.action === 'submit') {
       const name = cleanName(body.name)
       if (!name) return res.status(400).json({ error: 'Enter a name' })
+      if (run.undone) return res.status(400).json({ error: 'Games with undo cannot be saved' })
       if (run.finishedAt == null || run.seconds == null) return res.status(400).json({ error: 'Game not finished' })
       if (run.submitted) return res.status(400).json({ error: 'Score already saved' })
       if (now - run.finishedAt > SUBMIT_WINDOW_MS) return res.status(400).json({ error: 'Too late to save this score' })

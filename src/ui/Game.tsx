@@ -13,7 +13,7 @@ import { Board } from './Board'
 import { Dialog } from './Dialog'
 import { Header } from './Header'
 import { LeaderboardDialog } from './Leaderboard'
-import { finishRun, pauseRun, prefetchLeaderboards, resumeRun, startRun } from './leaderboard'
+import { finishRun, pauseRun, prefetchLeaderboards, resumeRun, startRun, undoRun } from './leaderboard'
 import { TopScoreDialog } from './TopScore'
 import { loadGame, writeGame } from './gameSave'
 import { initialState, reducer } from './reducer'
@@ -326,7 +326,7 @@ export function Game() {
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
         event.preventDefault()
-        dispatch({ type: 'undo' })
+        undoRef.current()
         return
       }
       if (event.key === 'F2') {
@@ -620,6 +620,20 @@ export function Game() {
   }
 
   /** Starts the server clock for leaderboard timing. Failure just means no leaderboard entry. */
+  /** Takes back a loss and marks the leaderboard run, since an undone game cannot be submitted. */
+  function undoLoss() {
+    const run = runRef.current
+    if (run) {
+      const marked = run.then((id) => undoRun(id).then(() => id))
+      marked.catch(() => {})
+      runRef.current = marked
+    }
+    dispatch({ type: 'undo' })
+  }
+
+  const undoRef = useRef<() => void>(() => {})
+  undoRef.current = undoLoss
+
   function beginRun() {
     runRef.current = trainingRef.current ? null : startRun(stateRef.current.config.preset)
     runRef.current?.catch(() => {})
@@ -1144,7 +1158,7 @@ export function Game() {
           onNext={() => newGame()}
           pattern={pattern}
           undo={canUndo}
-          onUndo={() => dispatch({ type: 'undo' })}
+          onUndo={undoLoss}
           covered={covered}
           onShowBoard={() => setBoardShown(true)}
         />
