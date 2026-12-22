@@ -10,11 +10,13 @@ type Props = {
   /** Resolves with the server run once the win is confirmed as a top-10 time. */
   run: Promise<string>
   onClose: () => void
+  /** Called once the score is saved, so the offer to add it can go away. */
+  onSaved: () => void
 }
 
 const NAME_KEY = 'minesweeper-zen.name'
 
-export function TopScoreDialog({ preset, seconds, run, onClose }: Props) {
+export function TopScoreDialog({ preset, seconds, run, onClose, onSaved }: Props) {
   const [name, setName] = useState(() => {
     try {
       return localStorage.getItem(NAME_KEY) ?? ''
@@ -50,6 +52,7 @@ export function TopScoreDialog({ preset, seconds, run, onClose }: Props) {
       }
       setMyId(response.id)
       setResult(response.entries)
+      onSaved()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not save')
     } finally {

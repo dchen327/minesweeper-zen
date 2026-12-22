@@ -539,3 +539,16 @@ button { -webkit-tap-highlight-color: transparent; }
 
 .leader-columns > div { flex: 1; min-width: 0; }
 .leader-columns .leader-list { min-width: 0; }
+
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.banner-add {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+}

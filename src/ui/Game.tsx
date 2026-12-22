@@ -95,6 +95,9 @@ export function Game() {
   const [leaderboardOpen, setLeaderboardOpen] = useState(false)
   /** Set when a win makes the global top 10, so the player can add their name. */
   const [topScore, setTopScore] = useState<{ preset: PresetName; seconds: number; run: Promise<string> } | null>(null)
+  /** The name form can be dismissed and reopened from the banner until the score is saved. */
+  const [topScoreOpen, setTopScoreOpen] = useState(false)
+  const [topScoreSaved, setTopScoreSaved] = useState(false)
   /** Server-timed run for the current game; the leaderboard trusts only the server's clock. */
   const runRef = useRef<Promise<string> | null>(null)
   const [marks, setMarks] = useState(saved.current.marks)
@@ -126,7 +129,7 @@ export function Game() {
   const modalRef = useRef(false)
 
   const { config, phase, board, startedAt, endedAt, pendingClick, failure } = state
-  modalRef.current = settingsOpen || failure || leaderboardOpen || topScore != null
+  modalRef.current = settingsOpen || failure || leaderboardOpen || (topScore != null && topScoreOpen)
 
   useEffect(() => {
     if (phase !== 'generating') {
@@ -157,6 +160,8 @@ export function Game() {
       })
       confirmed.catch(() => setTopScore((current) => (current?.run === confirmed ? null : current)))
       setTopScore({ preset, seconds, run: confirmed })
+      setTopScoreSaved(false)
+      setTopScoreOpen(true)
     }
     const nextScores = recordScore(saveRef.current.scores, preset, seconds)
     setScores(nextScores)
@@ -400,6 +405,8 @@ export function Game() {
   function newGame(next = stateRef.current.config) {
     tokenRef.current += 1
     runRef.current = null
+    setTopScore(null)
+    setTopScoreOpen(false)
     stopWorkers()
     scored.current = null
     setNewBest(null)
@@ -1139,7 +1146,16 @@ export function Game() {
             onLeaderboard={() => setLeaderboardOpen(true)}
           />
         )}
-        {newBest != null && phase === 'won' && <p className="banner">New best · {newBest}s</p>}
+        {phase === 'won' && (newBest != null || (topScore && !topScoreOpen && !topScoreSaved)) && (
+          <p className="banner">
+            {newBest != null && <span>New best · {newBest}s</span>}
+            {topScore && !topScoreOpen && !topScoreSaved && (
+              <button type="button" className="btn banner-add" onClick={() => setTopScoreOpen(true)}>
+                Add to leaderboard
+              </button>
+            )}
+          </p>
+        )}
         <Board
           width={config.width}
           height={config.height}
@@ -1166,7 +1182,15 @@ export function Game() {
 
       {leaderboardOpen && <LeaderboardDialog initial={config.preset} scores={scores} onClose={() => setLeaderboardOpen(false)} />}
       {topScore && phase === 'won' && (
-        <TopScoreDialog preset={topScore.preset} seconds={topScore.seconds} run={topScore.run} onClose={() => setTopScore(null)} />
+        topScoreOpen && (
+          <TopScoreDialog
+            preset={topScore.preset}
+            seconds={topScore.seconds}
+            run={topScore.run}
+            onClose={() => setTopScoreOpen(false)}
+            onSaved={() => setTopScoreSaved(true)}
+          />
+        )
       )}
 
       {failure && (
