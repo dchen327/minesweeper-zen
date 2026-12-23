@@ -140,9 +140,9 @@ export function Game() {
   const [scores, setScores] = useState<BestLists>(saved.current.scores)
   const [newBest, setNewBest] = useState<number | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  /** When the face asked whether to give up the current game, or null when it isn't asking. */
-  const [askedAt, setAskedAt] = useState<number | null>(null)
-  const asking = askedAt != null && state.phase === 'playing'
+  /** A new game waiting for the player to agree to give up the current one. */
+  const [ask, setAsk] = useState<{ at: number; start: () => void } | null>(null)
+  const asking = ask != null && state.phase === 'playing'
   const [faceDown, setFaceDown] = useState(false)
   const [surprised, setSurprised] = useState(false)
   const [pressed, setPressed] = useState<ReadonlySet<number>>(() => new Set())
@@ -506,14 +506,14 @@ export function Game() {
     writeSave(next)
   }
 
-  /** The face sits next to the hint button, so a slip must not wipe a game in progress. */
-  function pressFace() {
-    if (stateRef.current.phase === 'playing') setAskedAt(Date.now())
-    else newGame()
+  /** One slip on the face or in settings must not wipe a game in progress. */
+  function askFirst(start: () => void) {
+    if (stateRef.current.phase === 'playing') setAsk({ at: Date.now(), start })
+    else start()
   }
 
   function newGame(next = stateRef.current.config) {
-    setAskedAt(null)
+    setAsk(null)
     tokenRef.current += 1
     dropRun()
     stopWorkers()
@@ -1393,7 +1393,7 @@ export function Game() {
           endedAt={endedAt}
           running={phase === 'playing'}
           settingsOpen={settingsOpen}
-          onNewGame={pressFace}
+          onNewGame={() => askFirst(() => newGame())}
           onFacePress={setFaceDown}
           onToggleSettings={() => setSettingsOpen((open) => !open)}
           fit={fit}
@@ -1448,7 +1448,7 @@ export function Game() {
           zoomLimit={zoomLimit}
           onPreset={(name) => {
             setSettingsOpen(false)
-            choosePreset(name)
+            askFirst(() => choosePreset(name))
           }}
           onZoom={(next) => {
             setZoom(next)
@@ -1458,7 +1458,7 @@ export function Game() {
           training={training}
           onTraining={() => {
             setSettingsOpen(false)
-            toggleTraining()
+            askFirst(toggleTraining)
           }}
           sound={sound}
           onSound={() => {
@@ -1505,10 +1505,10 @@ export function Game() {
       )}
 
       {asking && (
-        <Dialog title="Start a new game?" onClose={() => setAskedAt(null)}>
+        <Dialog title="Start a new game?" onClose={() => setAsk(null)}>
           <p className="dialog-note">Your current game will be lost.</p>
           <div className="dialog-actions">
-            <button type="button" className="btn" autoFocus onClick={() => setAskedAt(null)}>
+            <button type="button" className="btn" autoFocus onClick={() => setAsk(null)}>
               Keep playing
             </button>
             <button
@@ -1516,7 +1516,9 @@ export function Game() {
               className="btn"
               onClick={() => {
                 // On a phone, the tap that opened this can also land on this button.
-                if (Date.now() - askedAt > 300) newGame()
+                if (Date.now() - ask.at <= 300) return
+                setAsk(null)
+                ask.start()
               }}
             >
               New game
