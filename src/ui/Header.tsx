@@ -75,8 +75,6 @@ export function Header({
         <button type="button" className="hint" aria-label="Hint" title="Hint" disabled={!canHint} onClick={onHint}>
           <LightbulbIcon />
         </button>
-        {/* As wide as the fit button, so the face stays centered. */}
-        <span className="fit-balance" aria-hidden />
       </div>
       {training ? <Counter label="Training" value={999} /> : <Timer startedAt={startedAt} endedAt={endedAt} running={running} />}
     </div>

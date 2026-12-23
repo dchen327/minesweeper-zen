@@ -1,3 +1,4 @@
+import { DEFAULT_THEME, readTheme, type ThemeChoice } from './themes/themes'
 import { validSize } from './engine/placement'
 import { configFromPreset, presetOf, type Config, type PresetName } from './presets'
 
@@ -29,6 +30,7 @@ export type BestTimes = Record<PresetName, number | null>
 export type BestLists = Record<PresetName, number[]>
 
 export type SaveData = {
+  theme: ThemeChoice
   zoom: number
   /** Size the cells to fill the window instead of using `zoom`. */
   fit: boolean
@@ -42,6 +44,7 @@ export type SaveData = {
 
 export function defaultSave(): SaveData {
   return {
+    theme: DEFAULT_THEME,
     zoom: ZOOM_BASE,
     fit: false,
     best: { beginner: null, intermediate: null, expert: null },
@@ -106,6 +109,7 @@ function sanitize(value: unknown): SaveData {
   const last = readConfig(record.last)
   if (last) base.last = last
   if (record.training === true) base.training = true
+  base.theme = readTheme(record.theme)
   if (record.fit === true) base.fit = true
   if (record.sound === true) base.sound = true
   if (record.marks === true) base.marks = true

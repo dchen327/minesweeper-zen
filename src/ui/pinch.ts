@@ -1,14 +1,14 @@
 /** The header at its natural size, and the frame around the cells, in px. */
-const HEADER_WIDTH = 462
+const HEADER_WIDTH = 408
 const HEADER_HEIGHT = 68
 const FRAME = 18
 
 /**
- * How much to scale the header so the whole game grows and shrinks as one. It follows
- * the cells, and is never wider than the board, which would leave gaps beside it.
+ * How much to scale the header. It shrinks with a small board, since a header wider than
+ * the board would leave gaps beside it, but never grows past its natural size.
  */
 export function headerScale(cell: number, columns: number, baseCell: number): number {
-  return Math.min(cell / baseCell, (cell * columns + FRAME) / HEADER_WIDTH)
+  return Math.min(1, cell / baseCell, (cell * columns + FRAME) / HEADER_WIDTH)
 }
 
 /** The largest whole cell size at which the header and board both fit the given space. */

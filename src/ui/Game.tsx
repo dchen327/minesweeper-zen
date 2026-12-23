@@ -106,6 +106,14 @@ export function Game() {
   const [zoom, setZoom] = useState(saved.current.zoom)
   const zoomRef = useRef(zoom)
   const [fit, setFit] = useState(saved.current.fit)
+  const [theme, setTheme] = useState(saved.current.theme)
+
+  // On the root element, so the page behind the board and the phone's status bar match.
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme[theme.mode]
+    const page = getComputedStyle(document.documentElement).getPropertyValue('--page').trim()
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', page)
+  }, [theme])
   const trainingOn = resumed.current ? resumed.current.drill != null : saved.current.training
   const [training, setTraining] = useState(trainingOn)
   const trainingRef = useRef(trainingOn)
@@ -1311,7 +1319,7 @@ export function Game() {
   }, [])
 
   return (
-    <div className="app" data-theme="classic" style={{ ['--cell' as string]: `${cellSize}px`, ['--head' as string]: headScale(cellSize) }}>
+    <div className="app" style={{ ['--cell' as string]: `${cellSize}px`, ['--head' as string]: headScale(cellSize) }}>
       <input
         id="ios-flag-switch"
         className="ios-switch"
@@ -1406,6 +1414,11 @@ export function Game() {
             }
             setSound(next)
             persist({ sound: next })
+          }}
+          theme={theme}
+          onTheme={(next) => {
+            setTheme(next)
+            persist({ theme: next })
           }}
           marks={marks}
           onMarks={() => {

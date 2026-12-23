@@ -42,8 +42,9 @@ describe('fitCell', () => {
 })
 
 describe('headerScale', () => {
-  it('follows the cells on a wide board, and the board width on a narrow one', () => {
-    expect(headerScale(56, 30, 28)).toBe(2)
-    expect(462 * headerScale(40, 9, 28)).toBeCloseTo(40 * 9 + 18)
+  it('shrinks with the board, and never grows past its natural size', () => {
+    expect(headerScale(56, 30, 28)).toBe(1)
+    expect(headerScale(14, 30, 28)).toBe(0.5)
+    expect(408 * headerScale(28, 9, 28)).toBeCloseTo(28 * 9 + 18)
   })
 })

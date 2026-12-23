@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="classic">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -15,6 +15,13 @@
     />
     <title>Minesweeper Zen</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script>
+      // Before the first paint, so a dark theme doesn't open with a light flash.
+      try {
+        var theme = JSON.parse(localStorage.getItem('minesweeper-zen.v1')).theme
+        if (theme[theme.mode]) document.documentElement.dataset.theme = theme[theme.mode]
+      } catch (error) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

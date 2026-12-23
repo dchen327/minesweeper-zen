@@ -1,7 +1,10 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { PRESETS, type PresetName } from '../presets'
 import { ZOOM_MIN, sizeFromPercent, zoomPercent } from '../storage'
+import { THEMES, type Mode, type ThemeChoice } from '../themes/themes'
 import { Dialog } from './Dialog'
+
+const MODES: Record<Mode, string> = { light: 'Light', dark: 'Dark' }
 
 const ORDER: PresetName[] = ['beginner', 'intermediate', 'expert']
 
@@ -13,11 +16,13 @@ type Props = {
   training: boolean
   sound: boolean
   marks: boolean
+  theme: ThemeChoice
   onPreset: (name: PresetName) => void
   onZoom: (zoom: number) => void
   onTraining: () => void
   onSound: () => void
   onMarks: () => void
+  onTheme: (theme: ThemeChoice) => void
   onLeaderboard: () => void
   onClose: () => void
 }
@@ -29,11 +34,13 @@ export function SettingsTray({
   training,
   sound,
   marks,
+  theme,
   onPreset,
   onZoom,
   onTraining,
   onSound,
   onMarks,
+  onTheme,
   onLeaderboard,
   onClose,
 }: Props) {
@@ -47,35 +54,52 @@ export function SettingsTray({
   }
 
   return (
-    <Dialog title="Settings" onClose={onClose} className={sizing ? 'sizing' : undefined}>
+    <Dialog title="Settings" onClose={onClose} className={sizing ? 'for-settings sizing' : 'for-settings'}>
       <div className="settings">
-        <div className="settings-levels" role="group" aria-label="Level">
+        <Row label="Level">
           {ORDER.map((name) => (
-            <button
-              key={name}
-              type="button"
-              className="btn"
-              aria-pressed={preset === name}
-              onClick={() => onPreset(name)}
-            >
+            <Choice key={name} on={preset === name} onClick={() => onPreset(name)}>
               {PRESETS[name].label}
+            </Choice>
+          ))}
+        </Row>
+        <Row label="Options">
+          <Choice on={training} onClick={onTraining}>
+            Training
+          </Choice>
+          <Choice on={sound} onClick={onSound}>
+            Sound
+          </Choice>
+          <Choice on={marks} onClick={onMarks}>
+            Marks (?)
+          </Choice>
+        </Row>
+        <Row label="Mode">
+          {(Object.keys(MODES) as Mode[]).map((mode) => (
+            <Choice key={mode} on={theme.mode === mode} onClick={() => onTheme({ ...theme, mode })}>
+              {MODES[mode]}
+            </Choice>
+          ))}
+        </Row>
+        <Row label="Theme">
+          {Object.entries(THEMES[theme.mode]).map(([id, name]) => (
+            <button
+              key={id}
+              type="button"
+              className="swatch"
+              aria-pressed={theme[theme.mode] === id}
+              onClick={() => onTheme({ ...theme, [theme.mode]: id })}
+            >
+              {/* Carries the theme's own colors: an unopened cell beside an opened one. */}
+              <span className="swatch-art" data-theme={id} aria-hidden>
+                <span />
+                <span>1</span>
+              </span>
+              {name}
             </button>
           ))}
-          <button type="button" className="btn" aria-pressed={training} onClick={onTraining}>
-            Training
-          </button>
-          <button type="button" className="btn" aria-pressed={sound} onClick={onSound}>
-            Sound
-          </button>
-          <button type="button" className="btn" aria-pressed={marks} onClick={onMarks}>
-            Marks (?)
-          </button>
-          <button type="button" className="btn" onClick={onLeaderboard}>
-            Leaderboard
-          </button>
-        </div>
-        <div className="zoom" role="group" aria-label="Zoom">
-          <span>Zoom</span>
+        </Row>
+        <Row label="Zoom" className="zoom">
           <button
             type="button"
             className="btn"
@@ -95,14 +119,36 @@ export function SettingsTray({
           >
             +
           </button>
-          <span className="zoom-tip">or pinch, or Ctrl + scroll</span>
-        </div>
+          <span className="zoom-tip">Or pinch, or Ctrl + scroll</span>
+        </Row>
       </div>
-      <div className="dialog-actions">
+      <div className="dialog-actions settings-actions">
+        <button type="button" className="btn" onClick={onLeaderboard}>
+          Leaderboard
+        </button>
         <button type="button" className="btn" onClick={onClose}>
           Done
         </button>
       </div>
     </Dialog>
+  )
+}
+
+function Row({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+  return (
+    <div className={className ? `settings-row ${className}` : 'settings-row'} role="group" aria-label={label}>
+      <span className="settings-label" aria-hidden>
+        {label}
+      </span>
+      <div className="settings-choices">{children}</div>
+    </div>
+  )
+}
+
+function Choice({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" className="btn" aria-pressed={on} onClick={onClick}>
+      {children}
+    </button>
   )
 }
