@@ -44,7 +44,8 @@ export type Action =
   | { type: 'reveal'; index: number; now: number }
   | { type: 'flag'; index: number; now: number; marks?: boolean }
   | { type: 'chord'; index: number; now: number }
-  | { type: 'undo'; now: number; penaltyMs: number }
+  | { type: 'undo' }
+  | { type: 'stop'; now: number }
   | { type: 'pause'; ms: number }
   | { type: 'clock'; ms: number; now: number }
 
@@ -92,21 +93,30 @@ export function reducer(state: GameState, action: Action): GameState {
     }
     // Sets how long the game has taken, once the server says the timer was off.
     case 'clock': {
-      if (state.startedAt == null || (state.phase !== 'playing' && state.phase !== 'won')) return state
+      if (state.startedAt == null) return state
+      if (state.phase === 'lost') {
+        const startedAt = action.now - action.ms
+        return { ...state, startedAt, endedAt: state.endedAt == null ? null : state.endedAt + startedAt - state.startedAt }
+      }
+      if (state.phase !== 'playing' && state.phase !== 'won') return state
       return { ...state, startedAt: (state.endedAt ?? action.now) - action.ms }
     }
     case 'undo': {
       if (!state.previous) return state
       if (state.phase !== 'lost') return state
-      // The clock stood still since the loss. Undo carries on from there, plus its cost.
-      const played = state.startedAt == null ? null : (state.endedAt ?? action.now) - state.startedAt
+      // The clock has been running since the loss, so undo costs the time it took.
       return {
         ...state,
         ...state.previous,
-        startedAt: played == null ? null : action.now - played - action.penaltyMs,
+        startedAt: state.startedAt,
         moves: state.moves && state.moves.slice(0, -1),
         previous: null,
       }
+    }
+    // Leaves the timer where it is, once a loss is accepted.
+    case 'stop': {
+      if (state.phase !== 'lost' || state.startedAt == null) return state
+      return { ...state, endedAt: action.now }
     }
     case 'flag': {
       if (state.phase !== 'playing' || !state.board) return state

@@ -97,20 +97,9 @@ export function pauseRun(run: string, moves: number): void {
   void post({ action: 'pause', run, moves }).catch(() => {})
 }
 
-/** What each undo adds to the clock. The server adds the same. */
-export const UNDO_SECONDS = 20
-
-export type Undo = {
-  /** Every undo in this game so far, so a request that repeats is not counted twice. */
-  undos: number
-  /** The whole board was shown first, which takes the game off the leaderboard. */
-  seen: boolean
-  moves: number
-}
-
-/** Puts the server's clock back in step after a loss is taken back. */
-export function undoRun(run: string, undo: () => Undo, onElapsed: (ms: number) => void): void {
-  restartClock(() => ({ action: 'undo', run, ...undo() }), onElapsed)
+/** Takes a game off the leaderboard for good, once the whole board has been shown. */
+export function withdrawRun(run: string, moves: () => number): void {
+  restartClock(() => ({ action: 'undo', run, seen: true, moves: moves() }))
 }
 
 /**
@@ -137,7 +126,7 @@ function restartClock(body: () => Record<string, unknown>, onElapsed?: (ms: numb
 }
 
 /** The board and every move, so the server can replay the game. */
-export type Proof = { mines: number[]; moves: number[]; undos: number }
+export type Proof = { mines: number[]; moves: number[] }
 
 type Finish = { seconds: number | null; qualifies: boolean; verified?: boolean }
 
@@ -194,7 +183,6 @@ export type OpenRun = {
   run: string | null
   /** The game can no longer be ranked. */
   undone: boolean
-  undos: number
 }
 
 const RUN_KEY = 'minesweeper-zen.run'
@@ -212,7 +200,7 @@ export function loadOpenRun(): OpenRun | null {
   try {
     const open = JSON.parse(localStorage.getItem(RUN_KEY) ?? 'null') as OpenRun | null
     if (!open) return null
-    return { run: typeof open.run === 'string' ? open.run : null, undone: open.undone === true, undos: Number.isInteger(open.undos) ? open.undos : 0 }
+    return { run: typeof open.run === 'string' ? open.run : null, undone: open.undone === true }
   } catch {
     return null
   }

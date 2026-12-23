@@ -81,7 +81,7 @@ Right-click, Space, and a long-press do nothing before the first click, because 
 
 - **ready**: no mines exist yet. The timer reads 000.
 - **First click**: we generate the board *around* the clicked cell (section 5). The timer starts when that first cell is revealed.
-- **lost**: ask first. Undo takes the losing move back and adds 20 seconds, and the game can still be ranked. Show board reveals all mines, and an undo after that is not ranked. The clock stands still until the choice is made. The mine that was clicked gets a red background, and wrong flags show a crossed-out mine.
+- **lost**: ask first. The clock keeps running while the question is open. Undo takes the losing move back, so it costs the time it took, and the game can still be ranked. Show board reveals all mines and ends the leaderboard attempt, even if the loss is then undone. The mine that was clicked gets a red background, and wrong flags show a crossed-out mine.
 - **won**: every safe cell is revealed. Auto-flag the remaining mines, the smiley shows 😎, and the time is saved as a best time if it beats the previous one.
 
 ### 4.4 Header

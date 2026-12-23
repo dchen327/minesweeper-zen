@@ -77,8 +77,10 @@ describe('saved game', () => {
     const died = reducer(state, { type: 'reveal', index: 70, now: 9_000 })
     const restored = restoreGame(snapshotGame(died, 30_000), 40_000)
     expect(restored!.phase).toBe('lost')
-    const back = reducer(restored!, { type: 'undo', now: 60_000, penaltyMs: 20_000 })
+    const back = reducer(restored!, { type: 'undo' })
     expect(back.phase).toBe('playing')
+    // 29 s had passed when it was saved, 21 of them since the loss. The time closed is left out.
+    expect(back.startedAt).toBe(40_000 - 29_000)
     expect(back.board!.hit).toBe(-1)
     expect(back.board!.revealed).toEqual(state.board!.revealed)
     expect(back.endedAt).toBeNull()

@@ -167,39 +167,34 @@ describe('time away', () => {
 })
 
 describe('undo', () => {
-  /** Loses after 10s, waits on the loss screen, takes it back, and wins 10s later. */
-  async function undone(undo: object, { sent = true, repeat = 1, finish = {} } = {}) {
+  /** Loses after 10s, takes 7s to decide, then plays on and wins 10s later. */
+  async function undone(requests: object[], seconds = 27) {
+    added = []
     const game = play('intermediate', 7)
     const { run } = await call({ action: 'start', preset: 'intermediate' })
-    wait(10_000)
-    await call({ action: 'pause', run, moves: 5 })
-    wait(300_000)
+    wait(17_000)
     let elapsed = 0
-    if (sent) for (let i = 0; i < repeat; i++) elapsed = (await call({ action: 'undo', run, moves: 5, ...undo })).elapsed
+    for (const request of requests) elapsed = (await call({ run, moves: 5, ...request })).elapsed
     wait(10_000)
-    const end = await call({ action: 'finish', run, seconds: 40, ...game, ...finish })
+    const end = await call({ action: 'finish', run, seconds, ...game })
     await call({ action: 'submit', run, name: 'Me' })
     return { elapsed, seconds: end.seconds, ranked: end.qualifies, saved: added.length }
   }
 
-  it('adds 20 seconds each, leaves the loss screen off the clock, and stays ranked', async () => {
-    expect(await undone({ undos: 1 })).toEqual({ elapsed: 30_000, seconds: 40, ranked: true, saved: 1 })
-    added = []
-    expect(await undone({ undos: 1 }, { repeat: 3 })).toEqual({ elapsed: 30_000, seconds: 40, ranked: true, saved: 1 })
-    added = []
-    expect(await undone({ undos: 2 }, { finish: { seconds: 60 } })).toEqual({ elapsed: 50_000, seconds: 60, ranked: true, saved: 1 })
+  it('costs the time it took and stays ranked', async () => {
+    expect(await undone([{ action: 'resume' }])).toEqual({ elapsed: 17_000, seconds: 27, ranked: true, saved: 1 })
   })
 
-  it('cannot be hidden by claiming the time without it', async () => {
-    expect((await undone({ undos: 1 }, { finish: { seconds: 20 } })).seconds).toBe(40)
+  it('cannot hide the time it took', async () => {
+    expect((await undone([{ action: 'resume' }], 20)).seconds).toBe(27)
   })
 
-  it('still counts when only the finish mentions it', async () => {
-    expect((await undone({}, { sent: false, finish: { undos: 1 } })).seconds).toBe(340)
+  it('is not ranked once the board was shown, whatever comes after', async () => {
+    expect(await undone([{ action: 'undo', seen: true }, { action: 'resume' }])).toMatchObject({ ranked: false, saved: 0 })
+    expect(await undone([{ action: 'undo', seen: true }, { action: 'undo', seen: false }])).toMatchObject({ ranked: false, saved: 0 })
   })
 
-  it('is not ranked after the board was shown, or from a page that predates the cost', async () => {
-    expect(await undone({ undos: 1, seen: true })).toMatchObject({ ranked: false, saved: 0 })
-    expect(await undone({})).toMatchObject({ ranked: false, saved: 0 })
+  it('keeps the time a page shows that still adds 20 seconds', async () => {
+    expect(await undone([{ action: 'undo', undos: 1, seen: false }], 47)).toMatchObject({ seconds: 47, ranked: true, saved: 1 })
   })
 })

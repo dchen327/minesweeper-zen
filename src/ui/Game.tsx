@@ -27,13 +27,12 @@ import {
   saveOpenRun,
   startRun,
   type Proof,
-  UNDO_SECONDS,
-  undoRun,
+  withdrawRun,
   type ConfirmedWin,
 } from './leaderboard'
 import { TopScoreDialog } from './TopScore'
 import { loadGame, writeClock, writeGame } from './gameSave'
-import { initialState, reducer } from './reducer'
+import { initialState, reducer, type Phase } from './reducer'
 import { fitCell, headerScale, pinchVisualZoom, scrollAfterZoom } from './pinch'
 import { SettingsTray } from './SettingsTray'
 import { playCue, unlockSound } from './sound'
@@ -96,6 +95,9 @@ function trainingSizeOf(save: SaveData): TrainingSize {
   return save.last.preset === 'expert' ? 'expert' : 'intermediate'
 }
 
+/** A loss keeps the clock running, since it can still be taken back. */
+const clockRuns = (phase: Phase) => phase === 'playing' || phase === 'lost'
+
 export function Game() {
   const saved = useRef(loadSave())
   const resumed = useRef(loadGame())
@@ -133,7 +135,6 @@ export function Game() {
   /** Why a win cannot go on the leaderboard, so a missing prompt is never a mystery. */
   const [unranked, setUnranked] = useState<string | null>(null)
   const undoneRef = useRef(openRun.current?.undone ?? false)
-  const undosRef = useRef(openRun.current?.undos ?? 0)
   /** Server-timed run for the current game; the leaderboard trusts only the server's clock. */
   const runRef = useRef<Promise<string> | null>(openRun.current?.run ? Promise.resolve(openRun.current.run) : null)
   const [marks, setMarks] = useState(saved.current.marks)
@@ -193,7 +194,7 @@ export function Game() {
     const run = runRef.current
     runRef.current = null
     saveOpenRun(null)
-    if (undoneRef.current) setUnranked('Not ranked: undo was used after showing the board')
+    if (undoneRef.current) setUnranked('Not ranked: the board was shown')
     else if (!run) setUnranked('Not ranked: the page was reloaded mid-game')
     else void offerTopScore(run, preset, seconds)
     beforeWin.current = { best: bestRef.current, scores: saveRef.current.scores }
@@ -204,15 +205,8 @@ export function Game() {
     writeGame(state)
   }, [state])
 
-  // The clock stands still on the loss screen, in case the loss is taken back.
   useEffect(() => {
-    if (phase !== 'lost' || !runRef.current) return
-    const moves = movesMade()
-    runRef.current.then((run) => pauseRun(run, moves)).catch(() => {})
-  }, [phase])
-
-  useEffect(() => {
-    if (phase !== 'playing' || training) return
+    if (!clockRuns(phase) || training) return
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') writeClock(stateRef.current)
     }, 1000)
@@ -251,7 +245,7 @@ export function Game() {
       return
     }
     const run = openRun.current.run
-    if (!run || resumed.current?.phase !== 'playing') return
+    if (!run || !resumed.current || !clockRuns(resumed.current.phase)) return
     // Closing the page paused the server clock. That request can land after this one,
     // so ask again shortly, or the clock would stay stopped for the rest of the game.
     // Reloaded in a background tab, the game is still paused: say so, in case the old page
@@ -259,7 +253,7 @@ export function Game() {
     if (document.visibilityState === 'hidden') pauseRun(run, movesMade())
     else resumeRun(run, movesMade, syncClock())
     const timer = window.setTimeout(() => {
-      if (stateRef.current.phase === 'playing' && document.visibilityState === 'visible') resumeRun(run, movesMade, syncClock())
+      if (clockRuns(stateRef.current.phase) && document.visibilityState === 'visible') resumeRun(run, movesMade, syncClock())
     }, 1500)
     return () => window.clearTimeout(timer)
   }, [])
@@ -283,7 +277,7 @@ export function Game() {
         hiddenAt = Date.now()
         writeGame(stateRef.current)
       }
-      if (runRef.current && stateRef.current.phase === 'playing') {
+      if (runRef.current && clockRuns(stateRef.current.phase)) {
         const moves = movesMade()
         void runRef.current.then((run) => pauseRun(run, moves))
       }
@@ -292,8 +286,8 @@ export function Game() {
       if (hiddenAt == null) return
       const away = Date.now() - hiddenAt
       hiddenAt = null
-      if (away > 0 && stateRef.current.phase === 'playing') dispatch({ type: 'pause', ms: away })
-      if (runRef.current && stateRef.current.phase === 'playing') {
+      if (away > 0 && clockRuns(stateRef.current.phase)) dispatch({ type: 'pause', ms: away })
+      if (runRef.current && clockRuns(stateRef.current.phase)) {
         const sync = syncClock()
         void runRef.current.then((run) => resumeRun(run, movesMade, sync))
       }
@@ -341,6 +335,8 @@ export function Game() {
   const canUndo = phase === 'lost' && state.previous != null
   const [boardShown, setBoardShown] = useState(false)
   const covered = phase === 'lost' && !boardShown
+  /** The question after a loss is open, and the timer runs on until it is answered. */
+  const undoOpen = covered && canUndo
 
   useEffect(() => {
     if (phase !== 'lost') setBoardShown(false)
@@ -551,7 +547,6 @@ export function Game() {
   function dropRun() {
     runRef.current = null
     undoneRef.current = false
-    undosRef.current = 0
     saveOpenRun(null)
     setUnranked(null)
     setTopScore(null)
@@ -605,7 +600,7 @@ export function Game() {
   function proofOfWin(): Proof | null {
     const { board, moves } = stateRef.current
     if (!board || !moves) return null
-    return { mines: [...board.mines].flatMap((mine, index) => (mine ? [index] : [])), moves, undos: undosRef.current }
+    return { mines: [...board.mines].flatMap((mine, index) => (mine ? [index] : [])), moves }
   }
 
   /** Moves the timer forward if the server has timed this game for noticeably longer. */
@@ -613,7 +608,7 @@ export function Game() {
     const token = tokenRef.current
     return (ms: number) => {
       const { phase, startedAt } = stateRef.current
-      if (token !== tokenRef.current || phase !== 'playing' || startedAt == null) return
+      if (token !== tokenRef.current || !clockRuns(phase) || startedAt == null) return
       const now = Date.now()
       if (ms - (now - startedAt) > 1500) dispatch({ type: 'clock', ms, now })
     }
@@ -874,29 +869,26 @@ export function Game() {
     beginRun()
   }
 
-  /** Showing the board gives every mine away, so a game undone after that is not ranked. */
+  /** Showing the board gives every mine away, so it ends the leaderboard attempt. */
   function showBoard() {
     setBoardShown(true)
     if (trainingRef.current) return
     undoneRef.current = true
     keepRun(loadOpenRun()?.run ?? null)
+    runRef.current?.then((run) => withdrawRun(run, movesMade)).catch(() => {})
+    dispatch({ type: 'stop', now: Date.now() })
   }
 
   function keepRun(run: string | null) {
-    saveOpenRun({ run, undone: undoneRef.current, undos: undosRef.current })
+    saveOpenRun({ run, undone: undoneRef.current })
   }
 
-  /** Takes back a loss, for a cost in time. */
+  /** Takes back a loss. The clock never stopped, so it costs the time it took. */
   function undoLoss() {
     if (stateRef.current.phase !== 'lost' || !stateRef.current.previous) return
-    if (!trainingRef.current) {
-      undosRef.current++
-      keepRun(loadOpenRun()?.run ?? null)
-      const sync = syncClock()
-      const undo = () => ({ undos: undosRef.current, seen: undoneRef.current, moves: movesMade() })
-      runRef.current?.then((id) => undoRun(id, undo, sync)).catch(() => {})
-    }
-    dispatch({ type: 'undo', now: Date.now(), penaltyMs: UNDO_SECONDS * 1000 })
+    const sync = syncClock()
+    runRef.current?.then((run) => resumeRun(run, movesMade, sync)).catch(() => {})
+    dispatch({ type: 'undo' })
   }
 
   const undoRef = useRef<() => void>(() => {})
@@ -1441,8 +1433,8 @@ export function Game() {
           minesLeft={minesLeft}
           mood={mood}
           startedAt={startedAt}
-          endedAt={endedAt}
-          running={phase === 'playing'}
+          endedAt={undoOpen ? null : endedAt}
+          running={phase === 'playing' || undoOpen}
           settingsOpen={settingsOpen}
           onNewGame={() => askFirst(() => newGame())}
           onFacePress={setFaceDown}
@@ -1489,7 +1481,8 @@ export function Game() {
           onUndo={undoLoss}
           covered={covered}
           onShowBoard={showBoard}
-          undoCost={training ? null : UNDO_SECONDS}
+          timed={!training}
+          ranked={!undoneRef.current}
         />
       </div>
 

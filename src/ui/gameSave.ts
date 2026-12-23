@@ -15,6 +15,8 @@ type StoredGame = {
   status: Status
   hit: number
   elapsed: number
+  /** Time since a loss, which counts if the loss is taken back. */
+  waited?: number
   mine: number[]
   revealed: number[]
   flagged: number[]
@@ -46,6 +48,7 @@ export function snapshotGame(state: GameState, now: number): StoredGame | null {
     status: state.phase === 'playing' ? 'playing' : state.phase,
     hit: state.phase === 'lost' ? board.hit : -1,
     elapsed,
+    waited: state.phase === 'lost' && state.endedAt != null ? Math.max(0, now - state.endedAt) : undefined,
     mine: [...board.mines],
     revealed: [...board.revealed],
     flagged: [...board.flagged],
@@ -94,8 +97,9 @@ export function restoreGame(value: unknown, now: number): GameState | null {
   const drill = stored.training ? readDrill(stored.drillSafe, stored.drillMine, total) : null
   if (stored.training && !drill) return null
   const board = createBoard(stored.width, stored.height, mine)
-  const startedAt = stored.training ? null : now - stored.elapsed
-  const endedAt = stored.status === 'playing' || stored.training ? null : now
+  const end = now - (stored.status === 'lost' ? (stored.waited ?? 0) : 0)
+  const startedAt = stored.training ? null : end - stored.elapsed
+  const endedAt = stored.status === 'playing' || stored.training ? null : end
   return {
     config: { width: stored.width, height: stored.height, mines: stored.mines, preset },
     phase: stored.status,
@@ -160,6 +164,7 @@ function readStored(value: unknown): StoredGame | null {
     status: record.status,
     hit: record.hit,
     elapsed: Math.max(0, Math.min(MAX_SECONDS * 1000, Math.floor(record.elapsed))),
+    waited: typeof record.waited === 'number' ? Math.max(0, Math.min(MAX_SECONDS * 1000, Math.floor(record.waited))) : undefined,
     mine: record.mine,
     revealed: record.revealed,
     flagged: record.flagged,
