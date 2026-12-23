@@ -1,6 +1,28 @@
-/** The largest whole cell size that fits a board in the given space. */
-export function fitCell(width: number, height: number, columns: number, rows: number, min: number): number {
-  return Math.max(min, Math.floor(Math.min(width / columns, height / rows)))
+/** The header at its natural size, and the frame around the cells, in px. */
+const HEADER_WIDTH = 462
+const HEADER_HEIGHT = 68
+const FRAME = 18
+
+/**
+ * How much to scale the header so the whole game grows and shrinks as one. It follows
+ * the cells, and is never wider than the board, which would leave gaps beside it.
+ */
+export function headerScale(cell: number, columns: number, baseCell: number): number {
+  return Math.min(cell / baseCell, (cell * columns + FRAME) / HEADER_WIDTH)
+}
+
+/** The largest whole cell size at which the header and board both fit the given space. */
+export function fitCell(
+  width: number,
+  height: number,
+  columns: number,
+  rows: number,
+  min: number,
+  baseCell: number,
+): number {
+  let cell = Math.floor(Math.min((width - FRAME) / columns, (height - FRAME) / rows))
+  while (cell > min && cell * rows + FRAME + HEADER_HEIGHT * headerScale(cell, columns, baseCell) > height) cell--
+  return Math.max(min, cell)
 }
 
 /** Unrounded size while the fingers are still moving. */

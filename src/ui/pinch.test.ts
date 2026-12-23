@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitCell, pinchVisualZoom, scrollAfterZoom, scrollKeepingPoint, zoomFromPinch } from './pinch'
+import { fitCell, headerScale, pinchVisualZoom, scrollAfterZoom, scrollKeepingPoint, zoomFromPinch } from './pinch'
 
 describe('pinch zoom', () => {
   it('scales the cell size with the finger distance', () => {
@@ -24,12 +24,26 @@ describe('pinch zoom', () => {
 })
 
 describe('fitCell', () => {
-  it('stops at whichever side runs out first', () => {
-    expect(fitCell(900, 2000, 30, 16, 16)).toBe(30)
-    expect(fitCell(2000, 805, 30, 16, 16)).toBe(50)
+  it('fits the header and the board, using the side that runs out first', () => {
+    for (const [columns, rows] of [[9, 9], [16, 16], [30, 16]] as const) {
+      for (const [width, height] of [[1900, 900], [800, 1000], [1200, 640]] as const) {
+        const fits = (cell: number) =>
+          cell * columns + 18 <= width && cell * rows + 18 + 68 * headerScale(cell, columns, 28) <= height
+        const cell = fitCell(width, height, columns, rows, 16, 28)
+        expect(fits(cell)).toBe(true)
+        expect(fits(cell + 1)).toBe(false)
+      }
+    }
   })
 
   it('never goes below the smallest size', () => {
-    expect(fitCell(200, 200, 30, 16, 16)).toBe(16)
+    expect(fitCell(200, 200, 30, 16, 16, 28)).toBe(16)
+  })
+})
+
+describe('headerScale', () => {
+  it('follows the cells on a wide board, and the board width on a narrow one', () => {
+    expect(headerScale(56, 30, 28)).toBe(2)
+    expect(462 * headerScale(40, 9, 28)).toBeCloseTo(40 * 9 + 18)
   })
 })

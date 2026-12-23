@@ -103,6 +103,7 @@ button { -webkit-tap-highlight-color: transparent; }
   gap: 8px;
   padding: 6px 8px;
   min-width: 0;
+  zoom: var(--head, 1);
 }
 
 .header > .counter { flex: none; }
@@ -567,7 +568,11 @@ button { -webkit-tap-highlight-color: transparent; }
 .leader-columns > div:first-child { flex: 0 1 84px; }
 .leader-columns .leader-list { min-width: 0; }
 
+/* Zero width keeps a long note from making the panel wider than the board. */
 .banner {
+  width: 0;
+  min-width: 100%;
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: center;

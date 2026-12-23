@@ -4,9 +4,12 @@ import { configFromPreset, presetOf, type Config, type PresetName } from './pres
 const KEY = 'minesweeper-zen.v1'
 
 export const ZOOM_MIN = 16
-export const ZOOM_MAX = 112
+/** Desktop boards are also held to the window, so this only matters on huge screens. */
+export const ZOOM_MAX = 240
+/** Phones scroll a board larger than the screen, so there the limit is a usable size. */
+export const ZOOM_MAX_TOUCH = 112
 /** The cell size shown as 100%. */
-const ZOOM_BASE = 28
+export const ZOOM_BASE = 28
 
 export function zoomPercent(size: number): number {
   return Math.round((size / ZOOM_BASE) * 100)

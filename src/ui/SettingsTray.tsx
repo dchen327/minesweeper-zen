@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { PRESETS, type PresetName } from '../presets'
-import { ZOOM_MAX, ZOOM_MIN, sizeFromPercent, zoomPercent } from '../storage'
+import { ZOOM_MIN, sizeFromPercent, zoomPercent } from '../storage'
 import { Dialog } from './Dialog'
 
 const ORDER: PresetName[] = ['beginner', 'intermediate', 'expert']
@@ -8,6 +8,8 @@ const ORDER: PresetName[] = ['beginner', 'intermediate', 'expert']
 type Props = {
   preset: PresetName
   zoom: number
+  /** The largest size that fits the window. */
+  zoomLimit: number
   training: boolean
   sound: boolean
   marks: boolean
@@ -23,6 +25,7 @@ type Props = {
 export function SettingsTray({
   preset,
   zoom,
+  zoomLimit,
   training,
   sound,
   marks,
@@ -40,7 +43,7 @@ export function SettingsTray({
 
   function resize(next: number) {
     setSizing(true)
-    onZoom(sizeFromPercent(next))
+    onZoom(Math.min(zoomLimit, sizeFromPercent(next)))
   }
 
   return (
@@ -87,7 +90,7 @@ export function SettingsTray({
             type="button"
             className="btn"
             aria-label="Zoom in"
-            disabled={zoom >= ZOOM_MAX}
+            disabled={zoom >= zoomLimit}
             onClick={() => resize(Math.floor(percent / 10 + 1) * 10)}
           >
             +
