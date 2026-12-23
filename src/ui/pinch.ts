@@ -1,3 +1,8 @@
+/** The largest whole cell size that fits a board in the given space. */
+export function fitCell(width: number, height: number, columns: number, rows: number, min: number): number {
+  return Math.max(min, Math.floor(Math.min(width / columns, height / rows)))
+}
+
 /** Unrounded size while the fingers are still moving. */
 export function pinchVisualZoom(
   startZoom: number,

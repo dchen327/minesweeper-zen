@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { PRESETS, type PresetName } from '../presets'
-import { ZOOM_MAX, ZOOM_MIN } from '../storage'
+import { ZOOM_MAX, ZOOM_MIN, sizeFromPercent, zoomPercent } from '../storage'
+import { Dialog } from './Dialog'
 
 const ORDER: PresetName[] = ['beginner', 'intermediate', 'expert']
 
@@ -15,6 +17,7 @@ type Props = {
   onSound: () => void
   onMarks: () => void
   onLeaderboard: () => void
+  onClose: () => void
 }
 
 export function SettingsTray({
@@ -29,47 +32,74 @@ export function SettingsTray({
   onSound,
   onMarks,
   onLeaderboard,
+  onClose,
 }: Props) {
+  /** Once the size changes, the backdrop clears so the board can be seen. */
+  const [sizing, setSizing] = useState(false)
+  const percent = zoomPercent(zoom)
+
+  function resize(next: number) {
+    setSizing(true)
+    onZoom(sizeFromPercent(next))
+  }
+
   return (
-    <div className="settings">
-      <div className="settings-levels" role="group" aria-label="Level">
-        {ORDER.map((name) => (
+    <Dialog title="Settings" onClose={onClose} className={sizing ? 'sizing' : undefined}>
+      <div className="settings">
+        <div className="settings-levels" role="group" aria-label="Level">
+          {ORDER.map((name) => (
+            <button
+              key={name}
+              type="button"
+              className="btn"
+              aria-pressed={preset === name}
+              onClick={() => onPreset(name)}
+            >
+              {PRESETS[name].label}
+            </button>
+          ))}
+          <button type="button" className="btn" aria-pressed={training} onClick={onTraining}>
+            Training
+          </button>
+          <button type="button" className="btn" aria-pressed={sound} onClick={onSound}>
+            Sound
+          </button>
+          <button type="button" className="btn" aria-pressed={marks} onClick={onMarks}>
+            Marks (?)
+          </button>
+          <button type="button" className="btn" onClick={onLeaderboard}>
+            Leaderboard
+          </button>
+        </div>
+        <div className="zoom" role="group" aria-label="Zoom">
+          <span>Zoom</span>
           <button
-            key={name}
             type="button"
             className="btn"
-            aria-pressed={preset === name}
-            onClick={() => onPreset(name)}
+            aria-label="Zoom out"
+            disabled={zoom <= ZOOM_MIN}
+            onClick={() => resize(Math.ceil(percent / 10 - 1) * 10)}
           >
-            {PRESETS[name].label}
+            −
           </button>
-        ))}
-        <button type="button" className="btn" aria-pressed={training} onClick={onTraining}>
-          Training
-        </button>
-        <button type="button" className="btn" aria-pressed={sound} onClick={onSound}>
-          Sound
-        </button>
-        <button type="button" className="btn" aria-pressed={marks} onClick={onMarks}>
-          Marks (?)
-        </button>
-        <button type="button" className="btn" onClick={onLeaderboard}>
-          Leaderboard
+          <span className="zoom-value">{percent}%</span>
+          <button
+            type="button"
+            className="btn"
+            aria-label="Zoom in"
+            disabled={zoom >= ZOOM_MAX}
+            onClick={() => resize(Math.floor(percent / 10 + 1) * 10)}
+          >
+            +
+          </button>
+          <span className="zoom-tip">or pinch, or Ctrl + scroll</span>
+        </div>
+      </div>
+      <div className="dialog-actions">
+        <button type="button" className="btn" onClick={onClose}>
+          Done
         </button>
       </div>
-      <label className="zoom">
-        Zoom
-        <input
-          type="range"
-          min={ZOOM_MIN}
-          max={ZOOM_MAX}
-          step={2}
-          value={zoom}
-          aria-label="Zoom"
-          onChange={(event) => onZoom(Number(event.target.value))}
-        />
-        <span>{Math.round(zoom)}px</span>
-      </label>
-    </div>
+    </Dialog>
   )
 }

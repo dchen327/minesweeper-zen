@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { MAX_SECONDS } from '../storage'
 import { Counter } from './Counter'
 import { Face, type Mood } from './Face'
-import { GearIcon, LightbulbIcon } from './icons'
+import { FitIcon, GearIcon, LightbulbIcon } from './icons'
 
 type Props = {
   minesLeft: number
@@ -14,6 +14,8 @@ type Props = {
   onNewGame: () => void
   onFacePress: (pressed: boolean) => void
   onToggleSettings: () => void
+  fit: boolean
+  onFit: () => void
   canHint: boolean
   onHint: () => void
   hintMines: boolean
@@ -30,6 +32,8 @@ export function Header({
   onNewGame,
   onFacePress,
   onToggleSettings,
+  fit,
+  onFit,
   canHint,
   onHint,
   hintMines,
@@ -49,6 +53,16 @@ export function Header({
       <div className="header-center">
         <button
           type="button"
+          className="fit"
+          aria-label="Fit board to window"
+          aria-pressed={fit}
+          title="Fit board to window"
+          onClick={onFit}
+        >
+          <FitIcon />
+        </button>
+        <button
+          type="button"
           className="gear"
           aria-label="Settings"
           aria-expanded={settingsOpen}
@@ -61,6 +75,8 @@ export function Header({
         <button type="button" className="hint" aria-label="Hint" title="Hint" disabled={!canHint} onClick={onHint}>
           <LightbulbIcon />
         </button>
+        {/* As wide as the fit button, so the face stays centered. */}
+        <span className="fit-balance" aria-hidden />
       </div>
       {training ? <Counter label="Training" value={999} /> : <Timer startedAt={startedAt} endedAt={endedAt} running={running} />}
     </div>

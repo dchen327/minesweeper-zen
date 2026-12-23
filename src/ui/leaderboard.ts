@@ -101,8 +101,19 @@ export function undoRun(run: string): Promise<void> {
   return post({ action: 'undo', run }).then(() => {})
 }
 
+/** Retried, since the time away counts as playing until the server hears of the return. */
 export function resumeRun(run: string): void {
-  void post({ action: 'resume', run }).catch(() => {})
+  void (async () => {
+    for (const wait of [0, 1000, 3000]) {
+      if (wait) await sleep(wait)
+      try {
+        await post({ action: 'resume', run })
+        return
+      } catch {
+        // Try again.
+      }
+    }
+  })()
 }
 
 export async function finishRun(run: string, seconds: number): Promise<{ seconds: number; qualifies: boolean }> {

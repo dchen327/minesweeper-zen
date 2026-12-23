@@ -70,3 +70,16 @@ export function FlagIcon() {
     </svg>
   )
 }
+
+export function FitIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden>
+      <path
+        d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M4 4l6 6M20 4l-6 6M20 20l-6-6M4 20l6-6"
+        fill="none"
+        stroke="#2b2b2b"
+        strokeWidth="2.4"
+      />
+    </svg>
+  )
+}

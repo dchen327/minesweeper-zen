@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pinchVisualZoom, scrollAfterZoom, scrollKeepingPoint, zoomFromPinch } from './pinch'
+import { fitCell, pinchVisualZoom, scrollAfterZoom, scrollKeepingPoint, zoomFromPinch } from './pinch'
 
 describe('pinch zoom', () => {
   it('scales the cell size with the finger distance', () => {
@@ -20,5 +20,16 @@ describe('pinch zoom', () => {
   it('follows the fingers smoothly before the size snaps', () => {
     expect(pinchVisualZoom(28, 100, 150, 16, 64)).toBe(42)
     expect(pinchVisualZoom(40, 100, 200, 16, 64)).toBe(64)
+  })
+})
+
+describe('fitCell', () => {
+  it('stops at whichever side runs out first', () => {
+    expect(fitCell(900, 2000, 30, 16, 16)).toBe(30)
+    expect(fitCell(2000, 805, 30, 16, 16)).toBe(50)
+  })
+
+  it('never goes below the smallest size', () => {
+    expect(fitCell(200, 200, 30, 16, 16)).toBe(16)
   })
 })

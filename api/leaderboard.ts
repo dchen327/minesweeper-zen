@@ -88,9 +88,9 @@ async function saveRun(id: string, run: Run): Promise<void> {
   await redis(['SET', runKey(id), JSON.stringify(run), 'EX', RUN_TTL])
 }
 
+/** A pause still open at the finish does not count: nobody wins on a hidden page. */
 function elapsedSeconds(run: Run, now: number): number {
-  const end = run.pausedAt ?? now
-  return Math.max(1, Math.min(MAX_SECONDS, Math.floor((end - run.startedAt - run.pausedMs) / 1000)))
+  return Math.max(1, Math.min(MAX_SECONDS, Math.floor((now - run.startedAt - run.pausedMs) / 1000)))
 }
 
 /** A finish that travels slowly should not cost the player the seconds it took. */

@@ -8,7 +8,7 @@ import { findHint, type Hint } from '../engine/solver'
 import { placeMines } from '../engine/placement'
 import { mulberry32, randomSeed } from '../engine/rng'
 import { configFromPreset, type PresetName } from '../presets'
-import { MAX_SECONDS, ZOOM_MAX, ZOOM_MIN, loadSave, recordBest, recordScore, writeSave, type BestLists, type BestTimes, type SaveData } from '../storage'
+import { MAX_SECONDS, ZOOM_MAX, ZOOM_MIN, clampZoom, loadSave, recordBest, recordScore, writeSave, type BestLists, type BestTimes, type SaveData } from '../storage'
 import { Board } from './Board'
 import { Dialog } from './Dialog'
 import { Header } from './Header'
@@ -32,11 +32,16 @@ import {
 import { TopScoreDialog } from './TopScore'
 import { loadGame, writeGame } from './gameSave'
 import { initialState, reducer } from './reducer'
-import { pinchVisualZoom, scrollAfterZoom } from './pinch'
+import { fitCell, pinchVisualZoom, scrollAfterZoom } from './pinch'
 import { SettingsTray } from './SettingsTray'
 import { playCue, unlockSound } from './sound'
 import type { Mood } from './Face'
+import { setIdle } from '../update'
 
+/** Fit is for a mouse and a big window. On a phone it would make cells too small to tap. */
+const FIT_MEDIA = '(hover: hover) and (pointer: fine)'
+/** Both 3px bevels of the board's frame. */
+const FIELD_BORDER = 6
 const LONG_PRESS_MS = 450
 const TOUCH_SLOP = 12
 const TRAINING_BUDGET_MS = 1500
@@ -102,7 +107,7 @@ export function Game() {
   })
   const [zoom, setZoom] = useState(saved.current.zoom)
   const zoomRef = useRef(zoom)
-  zoomRef.current = zoom
+  const [fit, setFit] = useState(saved.current.fit)
   const trainingOn = resumed.current ? resumed.current.drill != null : saved.current.training
   const [training, setTraining] = useState(trainingOn)
   const trainingRef = useRef(trainingOn)
@@ -151,10 +156,6 @@ export function Game() {
   const bestRef = useRef(best)
   bestRef.current = best
   const modalRef = useRef(false)
-  const settingsOpenRef = useRef(false)
-  settingsOpenRef.current = settingsOpen
-  /** The current press closes the settings, so the board must not treat it as a move. */
-  const dismissing = useRef(false)
 
   const { config, phase, board, startedAt, endedAt, pendingClick, failure } = state
   modalRef.current = settingsOpen || failure || leaderboardOpen || (topScore != null && topScoreOpen)
@@ -194,6 +195,12 @@ export function Game() {
   useEffect(() => {
     writeGame(state)
   }, [state])
+
+  // A new version may reload the page only between games. Training has no waiting
+  // board, so there the moment is while the next one is being dealt.
+  useEffect(() => {
+    setIdle((phase === 'ready' || (training && phase === 'generating')) && !settingsOpen && !leaderboardOpen)
+  }, [phase, training, settingsOpen, leaderboardOpen])
 
   useEffect(() => {
     setHint(null)
@@ -416,29 +423,47 @@ export function Game() {
     [],
   )
 
-  useEffect(() => {
-    let timer = 0
-    function onPointerDown(event: PointerEvent) {
-      if (!event.isPrimary) return
-      const target = event.target
-      dismissing.current =
-        settingsOpenRef.current && target instanceof Element && !target.closest('.settings') && !target.closest('.gear')
-    }
-    // Close after the press has fully landed. Closing moves the board and the header,
-    // so doing it sooner would put the release on something else.
-    function onPointerUp(event: PointerEvent) {
-      if (event.isPrimary && dismissing.current) timer = window.setTimeout(() => setSettingsOpen(false), 50)
-    }
-    window.addEventListener('pointerdown', onPointerDown, true)
-    window.addEventListener('pointerup', onPointerUp, true)
-    return () => {
-      window.clearTimeout(timer)
-      window.removeEventListener('pointerdown', onPointerDown, true)
-      window.removeEventListener('pointerup', onPointerUp, true)
-    }
-  }, [])
+  const showBanner = phase === 'won' && (newBest != null || unranked != null || (topScore != null && !topScoreOpen && !topScoreSaved))
+  const [fitSize, setFitSize] = useState<number | null>(null)
 
-  const cellSize = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom))
+  // Fit makes the cells as large as the window allows, and follows the window and the level.
+  useLayoutEffect(() => {
+    if (!fit) return
+    const desktop = window.matchMedia(FIT_MEDIA)
+    const measure = () => {
+      const field = gridRef.current?.closest('.field')
+      const panel = field?.closest('.panel')
+      const app = panel?.closest('.app')
+      if (!(field instanceof HTMLElement) || !(panel instanceof HTMLElement) || !app || !desktop.matches) {
+        setFitSize(null)
+        return
+      }
+      const around = getComputedStyle(app)
+      const inside = getComputedStyle(field)
+      const px = (...values: string[]) => values.reduce((sum, value) => sum + parseFloat(value), 0)
+      setFitSize(
+        fitCell(
+          app.clientWidth - px(around.paddingLeft, around.paddingRight, inside.paddingLeft, inside.paddingRight) -
+            (panel.offsetWidth - field.offsetWidth) - FIELD_BORDER,
+          app.clientHeight - px(around.paddingTop, around.paddingBottom, inside.paddingTop, inside.paddingBottom) -
+            (panel.offsetHeight - field.offsetHeight) - FIELD_BORDER,
+          config.width,
+          config.height,
+          ZOOM_MIN,
+        ),
+      )
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    desktop.addEventListener('change', measure)
+    return () => {
+      window.removeEventListener('resize', measure)
+      desktop.removeEventListener('change', measure)
+    }
+  }, [fit, config.width, config.height, showBanner])
+
+  const cellSize = fit && fitSize != null ? fitSize : Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom))
+  zoomRef.current = cellSize
 
   const displayPressed = useMemo(() => {
     if (phase === 'generating' && pendingClick != null) {
@@ -805,7 +830,6 @@ export function Game() {
   function onBoardMouseDown(event: ReactMouseEvent) {
     if (Date.now() < touchLock.current) return
     if (event.button === 1 || event.button === 2) event.preventDefault()
-    if (dismissing.current) return
     const index = indexFrom(event.target)
     if (index == null) return
     hoverRef.current = index
@@ -890,8 +914,11 @@ export function Game() {
   const touchApi = useRef({ doFirstClick, doReveal, doFlag, doChord, neighborPress })
   touchApi.current = { doFirstClick, doReveal, doFlag, doChord, neighborPress }
   const zoomApi = useRef({ setZoom, persistZoom: (_next: number) => {} })
-  zoomApi.current.setZoom = setZoom
-  zoomApi.current.persistZoom = (next) => persist({ zoom: next })
+  zoomApi.current.setZoom = (next) => {
+    setZoom(next)
+    setFit(false)
+  }
+  zoomApi.current.persistZoom = (next) => persist({ zoom: clampZoom(next), fit: false })
 
   useEffect(() => {
     const grid = gridRef.current
@@ -1049,12 +1076,58 @@ export function Game() {
       if (Math.abs(next - zoomRef.current) > 0.05) {
         zoomRef.current = next
         zoomApi.current.setZoom(next)
+        zoomApi.current.persistZoom(next)
       }
-      zoomApi.current.persistZoom(zoomRef.current)
     }
 
+    // Desktop zoom. A trackpad pinch reaches the page as a wheel event with Ctrl held,
+    // the same as Ctrl + scroll, and would otherwise zoom the whole page.
+    let wheelSize: number | null = null
+    let wheelTimer = 0
+
+    function zoomAt(next: number, x: number, y: number) {
+      const field = fieldOf()
+      const app = root.closest('.app')
+      if (!field || !(app instanceof HTMLElement)) return
+      const before = wheelSize ?? zoomRef.current
+      const size = Math.min(Math.max(ZOOM_MAX, before), Math.max(ZOOM_MIN, next))
+      const old = root.getBoundingClientRect()
+      app.style.setProperty('--cell', `${size}px`)
+      const now = root.getBoundingClientRect()
+      const ratio = size / before
+      // Keep the cell under the pointer there, as far as the board can scroll.
+      field.scrollLeft += now.left + (x - old.left) * ratio - x
+      field.scrollTop += now.top + (y - old.top) * ratio - y
+      wheelSize = size
+      window.clearTimeout(wheelTimer)
+      wheelTimer = window.setTimeout(() => {
+        wheelSize = null
+        if (Math.abs(size - zoomRef.current) < 0.05) return
+        zoomApi.current.setZoom(size)
+        zoomApi.current.persistZoom(size)
+      }, 150)
+    }
+
+    function onWheel(event: WheelEvent) {
+      if (!event.ctrlKey) return
+      event.preventDefault()
+      // A pinch sends many small steps and a mouse wheel a few large ones.
+      const step = Math.max(-10, Math.min(10, event.deltaMode === 0 ? event.deltaY : event.deltaY * 16))
+      zoomAt((wheelSize ?? zoomRef.current) * Math.exp(-step / 100), event.clientX, event.clientY)
+    }
+
+    // Safari on a Mac reports a trackpad pinch with its own events instead.
+    let gestureSize = 0
+    function onMacGesture(event: Event) {
+      event.preventDefault()
+      const { scale, clientX, clientY } = event as Event & { scale: number; clientX: number; clientY: number }
+      if (event.type === 'gesturestart') gestureSize = wheelSize ?? zoomRef.current
+      else if (gestureSize > 0 && scale > 0) zoomAt(gestureSize * scale, clientX, clientY)
+    }
+    const macGestures = navigator.maxTouchPoints === 0
+
     function onStart(event: TouchEvent) {
-      if (modalRef.current || dismissing.current) return
+      if (modalRef.current) return
       if (event.target instanceof Element && event.target.closest('.undo-mid, .solved, .lost-cover')) return
       const points = fingersOnBoard(event)
       if (points.length >= 2) {
@@ -1193,7 +1266,16 @@ export function Game() {
     field.addEventListener('click', onClickCapture, true)
     field.addEventListener('gesturestart', onGesture, { passive: false })
     field.addEventListener('gesturechange', onGesture, { passive: false })
+    window.addEventListener('wheel', onWheel, { passive: false })
+    if (macGestures) {
+      window.addEventListener('gesturestart', onMacGesture, { passive: false })
+      window.addEventListener('gesturechange', onMacGesture, { passive: false })
+    }
     return () => {
+      window.removeEventListener('wheel', onWheel)
+      window.removeEventListener('gesturestart', onMacGesture)
+      window.removeEventListener('gesturechange', onMacGesture)
+      window.clearTimeout(wheelTimer)
       window.clearTimeout(timer)
       if (pinchFrame) window.cancelAnimationFrame(pinchFrame)
       field.removeEventListener('touchstart', onStart)
@@ -1229,41 +1311,17 @@ export function Game() {
           onNewGame={() => newGame()}
           onFacePress={setFaceDown}
           onToggleSettings={() => setSettingsOpen((open) => !open)}
+          fit={fit}
+          onFit={() => {
+            setFit(!fit)
+            persist({ fit: !fit })
+          }}
           canHint={phase === 'playing' && board != null}
           onHint={showHint}
           hintMines={hint?.mineCount ?? false}
           training={training}
         />
-        {settingsOpen && (
-          <SettingsTray
-            preset={config.preset}
-            zoom={zoom}
-            onPreset={choosePreset}
-            onZoom={(next) => {
-              setZoom(next)
-              persist({ zoom: next })
-            }}
-            training={training}
-            onTraining={toggleTraining}
-            sound={sound}
-            onSound={() => {
-              const next = !sound
-              if (next) {
-                unlockSound()
-                playCue('reveal')
-              }
-              setSound(next)
-              persist({ sound: next })
-            }}
-            marks={marks}
-            onMarks={() => {
-              setMarks(!marks)
-              persist({ marks: !marks })
-            }}
-            onLeaderboard={() => setLeaderboardOpen(true)}
-          />
-        )}
-        {phase === 'won' && (newBest != null || unranked != null || (topScore && !topScoreOpen && !topScoreSaved)) && (
+        {showBanner && (
           <p className="banner">
             {newBest != null && <span>New best · {newBest}s</span>}
             {unranked != null && <span className="unranked">{unranked}</span>}
@@ -1298,6 +1356,46 @@ export function Game() {
         />
       </div>
 
+      {settingsOpen && (
+        <SettingsTray
+          preset={config.preset}
+          zoom={cellSize}
+          onPreset={(name) => {
+            setSettingsOpen(false)
+            choosePreset(name)
+          }}
+          onZoom={(next) => {
+            setZoom(next)
+            setFit(false)
+            persist({ zoom: next, fit: false })
+          }}
+          training={training}
+          onTraining={() => {
+            setSettingsOpen(false)
+            toggleTraining()
+          }}
+          sound={sound}
+          onSound={() => {
+            const next = !sound
+            if (next) {
+              unlockSound()
+              playCue('reveal')
+            }
+            setSound(next)
+            persist({ sound: next })
+          }}
+          marks={marks}
+          onMarks={() => {
+            setMarks(!marks)
+            persist({ marks: !marks })
+          }}
+          onLeaderboard={() => {
+            setSettingsOpen(false)
+            setLeaderboardOpen(true)
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
       {leaderboardOpen && <LeaderboardDialog initial={config.preset} scores={scores} onClose={() => setLeaderboardOpen(false)} />}
       {topScore && phase === 'won' && (
         topScoreOpen && (
@@ -1347,7 +1445,6 @@ function indexFrom(target: EventTarget | null): number | null {
 
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
-  if (target instanceof HTMLInputElement && target.type === 'range') return false
   const tag = target.tagName
   return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable
 }

@@ -44,7 +44,7 @@ describe('looksTop', () => {
 
 describe('the time that is ranked', () => {
   /** Plays one run on the real API with an in-memory store, finishing after `ms`. */
-  async function finish(ms: number, claimed?: unknown) {
+  async function finish(ms: number, claimed?: unknown, between: { at: number; action: string }[] = []) {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.stubEnv('KV_REST_API_URL', 'http://store.invalid')
     vi.stubEnv('KV_REST_API_TOKEN', 'token')
@@ -61,7 +61,12 @@ describe('the time that is ranked', () => {
       return out as { run: string; seconds: number }
     }
     const { run } = await call({ action: 'start', preset: 'beginner' })
-    vi.setSystemTime(Date.now() + ms)
+    const started = Date.now()
+    for (const { at, action } of between) {
+      vi.setSystemTime(started + at)
+      await call({ action, run })
+    }
+    vi.setSystemTime(started + ms)
     const { seconds } = await call({ action: 'finish', run, seconds: claimed })
     vi.unstubAllEnvs()
     return seconds
@@ -69,6 +74,15 @@ describe('the time that is ranked', () => {
 
   it('matches the game when the finish arrives a little late', async () => {
     expect(await finish(14_352, 12)).toBe(12)
+  })
+
+  it('leaves out time away, but not a pause that never ended', async () => {
+    const away = [
+      { at: 5_000, action: 'pause' },
+      { at: 35_000, action: 'resume' },
+    ]
+    expect(await finish(50_000, 20, away)).toBe(20)
+    expect(await finish(50_000, 5, away.slice(0, 1))).toBe(50)
   })
 
   it('stays on the server clock when the page claims far less, or nothing sensible', async () => {

@@ -136,6 +136,8 @@ button { -webkit-tap-highlight-color: transparent; }
 
 .face,
 .gear,
+.fit,
+.fit-balance,
 .hint {
   /* Shrink only when a four-digit timer leaves no room; counters never do. */
   width: 48px;
@@ -152,6 +154,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .face:active,
 .gear:active,
 .gear[aria-expanded='true'],
+.fit:active,
+.fit[aria-pressed='true'],
 .hint:active:not(:disabled) {
   border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
 }
@@ -161,8 +165,11 @@ button { -webkit-tap-highlight-color: transparent; }
   cursor: default;
 }
 
+.fit-balance { visibility: hidden; }
+
 .face-art,
 .gear svg,
+.fit svg,
 .hint svg { width: 100%; height: 100%; display: block; }
 
 .lost-cover {
@@ -217,13 +224,11 @@ button { -webkit-tap-highlight-color: transparent; }
   border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
 }
 
-/* Zero width keeps the tray from widening the panel past the board; it still fills the panel. */
 .settings {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  width: 0;
-  min-width: 100%;
+  gap: 14px;
+  margin-bottom: 16px;
 }
 
 .settings-levels,
@@ -425,7 +430,15 @@ button { -webkit-tap-highlight-color: transparent; }
   font-size: 13px;
 }
 
-.zoom input[type='range'] { flex: 1; min-width: 0; width: auto; accent-color: #3d6ea5; }
+.zoom .btn { min-width: 36px; }
+
+.zoom-value {
+  min-width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom-tip { color: #555; }
 
 .backdrop {
   position: fixed;
@@ -448,6 +461,8 @@ button { -webkit-tap-highlight-color: transparent; }
   padding: 16px 18px 14px;
   box-shadow: 0 18px 50px rgba(20, 32, 48, 0.28);
 }
+
+.backdrop.sizing { background: transparent; }
 
 .dialog h2 { margin: 0 0 12px; font-size: 16px; }
 
@@ -565,4 +580,11 @@ button { -webkit-tap-highlight-color: transparent; }
   height: 28px;
   padding: 0 10px;
   font-size: 13px;
+}
+
+/* Phones pinch to zoom, and are too small for Fit. */
+@media not all and (hover: hover) and (pointer: fine) {
+  .fit,
+  .fit-balance,
+  .zoom { display: none; }
 }

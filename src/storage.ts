@@ -4,7 +4,22 @@ import { configFromPreset, presetOf, type Config, type PresetName } from './pres
 const KEY = 'minesweeper-zen.v1'
 
 export const ZOOM_MIN = 16
-export const ZOOM_MAX = 64
+export const ZOOM_MAX = 112
+/** The cell size shown as 100%. */
+const ZOOM_BASE = 28
+
+export function zoomPercent(size: number): number {
+  return Math.round((size / ZOOM_BASE) * 100)
+}
+
+export function sizeFromPercent(percent: number): number {
+  return clampZoom((percent / 100) * ZOOM_BASE)
+}
+
+export function clampZoom(size: number): number {
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(size * 100) / 100))
+}
+
 export const MAX_SECONDS = 9999
 
 export type BestTimes = Record<PresetName, number | null>
@@ -12,6 +27,8 @@ export type BestLists = Record<PresetName, number[]>
 
 export type SaveData = {
   zoom: number
+  /** Size the cells to fill the window instead of using `zoom`. */
+  fit: boolean
   best: BestTimes
   last: Config
   training: boolean
@@ -22,7 +39,8 @@ export type SaveData = {
 
 export function defaultSave(): SaveData {
   return {
-    zoom: 28,
+    zoom: ZOOM_BASE,
+    fit: false,
     best: { beginner: null, intermediate: null, expert: null },
     last: configFromPreset('intermediate'),
     training: false,
@@ -74,7 +92,7 @@ function sanitize(value: unknown): SaveData {
   if (!value || typeof value !== 'object') return base
   const record = value as Partial<SaveData>
   const zoom = record.zoom
-  if (typeof zoom === 'number' && zoom >= ZOOM_MIN && zoom <= ZOOM_MAX) base.zoom = Math.round(zoom)
+  if (typeof zoom === 'number' && Number.isFinite(zoom)) base.zoom = clampZoom(zoom)
   if (record.best && typeof record.best === 'object') {
     for (const name of ['beginner', 'intermediate', 'expert'] as const) {
       const time = record.best[name]
@@ -85,6 +103,7 @@ function sanitize(value: unknown): SaveData {
   const last = readConfig(record.last)
   if (last) base.last = last
   if (record.training === true) base.training = true
+  if (record.fit === true) base.fit = true
   if (record.sound === true) base.sound = true
   if (record.marks === true) base.marks = true
   if (record.scores && typeof record.scores === 'object') {
