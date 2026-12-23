@@ -81,7 +81,7 @@ export function SettingsTray({
             </Choice>
           ))}
         </Row>
-        <Row label="Theme">
+        <Row label="Theme" className="themes">
           {Object.entries(THEMES[theme.mode]).map(([id, name]) => (
             <button
               key={id}

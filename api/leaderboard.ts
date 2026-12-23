@@ -172,7 +172,8 @@ export default async function handler(req: Req, res: Res) {
         run.pausedAt = null
         await saveRun(id, run)
       }
-      return res.status(200).json({ ok: true })
+      // The page corrects its timer with this, so the two never drift apart unseen.
+      return res.status(200).json({ ok: true, elapsed: now - run.startedAt - run.pausedMs })
     }
 
     if (body.action === 'undo') {

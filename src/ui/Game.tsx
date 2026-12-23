@@ -30,7 +30,7 @@ import {
   type ConfirmedWin,
 } from './leaderboard'
 import { TopScoreDialog } from './TopScore'
-import { loadGame, writeGame } from './gameSave'
+import { loadGame, writeClock, writeGame } from './gameSave'
 import { initialState, reducer } from './reducer'
 import { fitCell, headerScale, pinchVisualZoom, scrollAfterZoom } from './pinch'
 import { SettingsTray } from './SettingsTray'
@@ -162,6 +162,8 @@ export function Game() {
   const gesture = useRef({ left: false, right: false, middle: false, chord: false, acted: false, fromBoard: false })
   // A win restored from storage was already scored before the page closed.
   const scored = useRef<number | null>(resumed.current?.phase === 'won' ? resumed.current.endedAt : null)
+  /** The personal times from before this win, in case the server corrects its time. */
+  const beforeWin = useRef<{ best: BestTimes; scores: BestLists } | null>(null)
   const bestRef = useRef(best)
   bestRef.current = best
   const modalRef = useRef(false)
@@ -191,19 +193,21 @@ export function Game() {
     if (undoneRef.current) setUnranked('Not ranked: undo was used')
     else if (!run) setUnranked('Not ranked: the page was reloaded mid-game')
     else void offerTopScore(run, preset, seconds)
-    const nextScores = recordScore(saveRef.current.scores, preset, seconds)
-    setScores(nextScores)
-    persist({ scores: nextScores })
-    const result = recordBest(bestRef.current, preset, seconds)
-    if (!result.improved) return
-    setBest(result.best)
-    setNewBest(seconds)
-    persist({ best: result.best })
+    beforeWin.current = { best: bestRef.current, scores: saveRef.current.scores }
+    recordWin(preset, seconds)
   }, [phase, startedAt, endedAt, config.preset])
 
   useEffect(() => {
     writeGame(state)
   }, [state])
+
+  useEffect(() => {
+    if (phase !== 'playing' || training) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') writeClock(stateRef.current)
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [phase, training])
 
   // A new version may reload the page only between games. Training has no waiting
   // board, so there the moment is while the next one is being dealt.
@@ -230,7 +234,7 @@ export function Game() {
   useEffect(() => {
     prefetchLeaderboards()
     const claim = loadClaim()
-    if (claim && resumed.current?.phase === 'won') showTopScore(claim.run, claim.preset, claim.seconds, confirmWin(claim.run, claim.seconds))
+    if (claim && resumed.current?.phase === 'won') showTopScore(claim.run, claim.preset, claim.seconds, confirmTime(claim.run, claim.preset, claim.seconds))
     else saveClaim(null)
     if (!openRun.current) {
       saveOpenRun(null)
@@ -240,9 +244,9 @@ export function Game() {
     if (!run || resumed.current?.phase !== 'playing') return
     // Closing the page paused the server clock. That request can land after this one,
     // so ask again shortly, or the clock would stay stopped for the rest of the game.
-    resumeRun(run)
+    resumeRun(run, syncClock())
     const timer = window.setTimeout(() => {
-      if (stateRef.current.phase === 'playing' && document.visibilityState === 'visible') resumeRun(run)
+      if (stateRef.current.phase === 'playing' && document.visibilityState === 'visible') resumeRun(run, syncClock())
     }, 1500)
     return () => window.clearTimeout(timer)
   }, [])
@@ -269,7 +273,10 @@ export function Game() {
       const away = Date.now() - hiddenAt
       hiddenAt = null
       if (away > 0 && stateRef.current.phase === 'playing') dispatch({ type: 'pause', ms: away })
-      if (runRef.current && stateRef.current.phase === 'playing') void runRef.current.then(resumeRun)
+      if (runRef.current && stateRef.current.phase === 'playing') {
+        const sync = syncClock()
+        void runRef.current.then((run) => resumeRun(run, sync))
+      }
     }
     function onVisibility() {
       if (document.visibilityState === 'hidden') onHide()
@@ -543,16 +550,64 @@ export function Game() {
     try {
       id = await run
       if (!current()) return
-      const confirmed = confirmWin(id, seconds)
+      const confirmed = confirmTime(id, preset, seconds)
       if (looksTop(cachedTop(preset), seconds)) {
         showTopScore(id, preset, seconds, confirmed)
         return
       }
-      await confirmed
-      if (current()) showTopScore(id, preset, seconds, confirmed)
+      const win = await confirmed
+      if (current()) showTopScore(id, preset, win.seconds, confirmed)
     } catch (error) {
       if (current() && !(error instanceof NotTopError)) setUnranked('Couldn’t reach the leaderboard')
     }
+  }
+
+  /** Adds a win to the personal times, replacing what this game added before. */
+  function recordWin(preset: PresetName, seconds: number) {
+    const before = beforeWin.current
+    if (!before) return
+    const nextScores = recordScore(before.scores, preset, seconds)
+    const result = recordBest(before.best, preset, seconds)
+    setScores(nextScores)
+    setBest(result.best)
+    setNewBest(result.improved ? seconds : null)
+    persist({ scores: nextScores, best: result.best })
+  }
+
+  /** Moves the timer forward if the server has timed this game for noticeably longer. */
+  function syncClock() {
+    const token = tokenRef.current
+    return (ms: number) => {
+      const { phase, startedAt } = stateRef.current
+      if (token !== tokenRef.current || phase !== 'playing' || startedAt == null) return
+      const now = Date.now()
+      if (ms - (now - startedAt) > 1500) dispatch({ type: 'clock', ms, now })
+    }
+  }
+
+  /** Shows the leaderboard's time everywhere, so one win never has two different times. */
+  function settleTime(token: number, preset: PresetName, seconds: number) {
+    const { phase, startedAt, endedAt } = stateRef.current
+    if (token !== tokenRef.current || phase !== 'won' || startedAt == null || endedAt == null) return
+    if (Math.floor((endedAt - startedAt) / 1000) === seconds) return
+    dispatch({ type: 'clock', ms: seconds * 1000, now: endedAt })
+    recordWin(preset, seconds)
+    setTopScore((offer) => offer && { ...offer, seconds })
+    const claim = loadClaim()
+    if (claim) saveClaim({ ...claim, seconds })
+  }
+
+  /** Stops the server's clock and takes over the time it gives, whether or not it ranks. */
+  function confirmTime(id: string, preset: PresetName, seconds: number): Promise<ConfirmedWin> {
+    const token = tokenRef.current
+    const confirmed = confirmWin(id, seconds)
+    confirmed.then(
+      (win) => settleTime(token, preset, win.seconds),
+      (error) => {
+        if (error instanceof NotTopError && error.seconds != null) settleTime(token, preset, error.seconds)
+      },
+    )
+    return confirmed
   }
 
   function showTopScore(id: string, preset: PresetName, seconds: number, confirmed: Promise<ConfirmedWin>) {
@@ -1440,7 +1495,7 @@ export function Game() {
             seconds={topScore.seconds}
             run={topScore.run}
             onClose={() => setTopScoreOpen(false)}
-            onRetry={() => showTopScore(topScore.id, topScore.preset, topScore.seconds, confirmWin(topScore.id, topScore.seconds))}
+            onRetry={() => showTopScore(topScore.id, topScore.preset, topScore.seconds, confirmTime(topScore.id, topScore.preset, topScore.seconds))}
             onSaved={() => {
               setTopScoreSaved(true)
               saveClaim(null)

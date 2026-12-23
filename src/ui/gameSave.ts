@@ -202,12 +202,28 @@ export function loadGame(store: Store = localStorage, now = Date.now()): GameSta
   }
 }
 
+/** What this page last stored, to tell whether another tab has stored something since. */
+let written: string | null = null
+
 export function writeGame(state: GameState, store: Store = localStorage, now = Date.now()): void {
   try {
     const snapshot = snapshotGame(state, now)
-    if (!snapshot) store.removeItem(KEY)
-    else store.setItem(KEY, JSON.stringify(snapshot))
+    written = snapshot && JSON.stringify(snapshot)
+    if (written == null) store.removeItem(KEY)
+    else store.setItem(KEY, written)
   } catch {
     // The board still plays if storage is full or blocked.
+  }
+}
+
+/**
+ * Saves the clock between moves, so a page that dies without warning keeps its time.
+ * Leaves the game alone if another tab has stored its own.
+ */
+export function writeClock(state: GameState, store: Store = localStorage, now = Date.now()): void {
+  try {
+    if (written != null && store.getItem(KEY) === written) writeGame(state, store, now)
+  } catch {
+    // The board still plays if storage is blocked.
   }
 }

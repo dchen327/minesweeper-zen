@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createBoard, revealCell, toggleFlag } from '../engine/board'
 import { configFromPreset } from '../presets'
-import { loadGame, restoreGame, snapshotGame, writeGame } from './gameSave'
+import { loadGame, restoreGame, snapshotGame, writeClock, writeGame } from './gameSave'
 import { initialState, reducer, type GameState } from './reducer'
 
 function memory(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> {
@@ -92,5 +92,22 @@ describe('saved game', () => {
     expect(restored!.startedAt).toBe(9_000 - 3_000)
     writeGame(initialState(configFromPreset('beginner')), store, 9_000)
     expect(loadGame(store, 9_000)).toBeNull()
+  })
+})
+
+describe('saving the clock between moves', () => {
+  it('keeps the time of a page that never got to save', () => {
+    const store = memory()
+    writeGame(playing(), store, 2_000)
+    writeClock(playing(), store, 91_000)
+    expect(loadGame(store, 200_000)!.startedAt).toBe(200_000 - 90_000)
+  })
+
+  it('leaves alone a game another tab has saved since', () => {
+    const store = memory()
+    writeGame(playing(), store, 2_000)
+    store.setItem('minesweeper-zen.game', 'theirs')
+    writeClock(playing(), store, 91_000)
+    expect(store.getItem('minesweeper-zen.game')).toBe('theirs')
   })
 })

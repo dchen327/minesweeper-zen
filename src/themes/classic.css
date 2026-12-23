@@ -625,7 +625,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .banner {
   margin: 0;
   color: var(--good);
-  font-size: 13px;
+  font-size: 16px;
   text-align: center;
 }
 
@@ -652,25 +652,28 @@ button { -webkit-tap-highlight-color: transparent; }
   font-weight: 700;
 }
 
-.for-settings .dialog { width: min(460px, 100%); }
+.for-settings .dialog { width: min(580px, 100%); padding: 20px 24px; }
 
 /* Labels in one column, and equal widths within each row, so every edge lines up. */
 .settings-row {
   display: grid;
-  grid-template-columns: 58px minmax(0, 1fr);
+  grid-template-columns: 76px minmax(0, 1fr);
   align-items: center;
 }
 
-.settings-label { font-size: 13px; color: var(--ink-soft); }
+.settings-label { font-size: 16px; color: var(--ink-soft); }
 
 .settings-choices {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
+  /* Equal widths, unless that would leave a button narrower than its text. */
+  grid-auto-columns: minmax(max-content, 1fr);
   gap: 6px;
 }
 
-.settings-choices .btn { padding: 5px 2px; }
+.themes .settings-choices { grid-auto-columns: minmax(0, 1fr); }
+
+.settings-choices .btn { padding: 6px 8px; }
 
 .dialog-actions.settings-actions { justify-content: space-between; }
 
@@ -683,7 +686,7 @@ button { -webkit-tap-highlight-color: transparent; }
   border: 0;
   background: none;
   color: var(--ink-soft);
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.2;
   cursor: pointer;
 }
@@ -717,18 +720,21 @@ button { -webkit-tap-highlight-color: transparent; }
 
 .zoom .settings-choices {
   grid-auto-flow: row;
-  grid-template-columns: 40px 52px 40px minmax(0, 1fr);
+  grid-template-columns: 44px 60px 44px minmax(0, 1fr);
   align-items: center;
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .zoom-value { text-align: center; font-variant-numeric: tabular-nums; }
 
 .zoom-tip { padding-left: 6px; color: var(--ink-soft2); }
 
-@media (max-width: 440px) {
+@media (max-width: 600px) {
+  .for-settings .dialog { padding: 16px 18px 14px; }
   .settings-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .settings-choices .btn { min-height: 32px; font-size: 3.5vw; }
+  .settings-choices .btn { min-height: 36px; padding: 5px 6px; font-size: clamp(11px, 3.7vw, 16px); }
+  .settings-label { font-size: 15px; }
+  .swatch { font-size: clamp(11px, 3.1vw, 13px); }
 }
 
 .backdrop {
@@ -755,7 +761,7 @@ button { -webkit-tap-highlight-color: transparent; }
 
 .backdrop.sizing { background: transparent; }
 
-.dialog h2 { margin: 0 0 12px; font-size: 16px; }
+.dialog h2 { margin: 0 0 12px; font-size: 18px; }
 
 .fields { display: flex; gap: 12px; }
 
@@ -774,7 +780,7 @@ button { -webkit-tap-highlight-color: transparent; }
   border-color: var(--bevel-dark) var(--bevel-light) var(--bevel-light) var(--bevel-dark);
 }
 
-.dialog-note { margin: 12px 0; font-size: 13px; color: var(--ink-soft); }
+.dialog-note { margin: 12px 0; font-size: 16px; line-height: 1.35; color: var(--ink-soft); }
 .dialog-note.warn { color: var(--bad); }
 
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -812,12 +818,12 @@ button { -webkit-tap-highlight-color: transparent; }
   display: flex;
   gap: 8px;
   padding: 4px 6px;
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .leader-list li::before {
   content: counter(place) ".";
-  width: 22px;
+  width: 26px;
   color: var(--ink-soft2);
 }
 
@@ -844,7 +850,7 @@ button { -webkit-tap-highlight-color: transparent; }
 
 .leader-you {
   margin: 0 0 8px;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
 }
 
@@ -855,7 +861,7 @@ button { -webkit-tap-highlight-color: transparent; }
 
 .leader-columns > div { flex: 1; min-width: 0; }
 /* Your times are short, so the global names get the room. */
-.leader-columns > div:first-child { flex: 0 1 84px; }
+.leader-columns > div:first-child { flex: 0 0 104px; }
 .leader-columns .leader-list { min-width: 0; }
 
 /* Zero width keeps a long note from making the panel wider than the board. */
@@ -872,13 +878,28 @@ button { -webkit-tap-highlight-color: transparent; }
 .unranked { color: var(--ink-soft2); }
 
 .banner-add {
-  height: 28px;
+  height: 30px;
   padding: 0 10px;
-  font-size: 13px;
+  font-size: 15px;
 }
 
 /* Phones pinch to zoom, and are too small for Fit. */
 @media not all and (hover: hover) and (pointer: fine) {
   .fit,
   .zoom { display: none; }
+}
+
+/* On phones the leaderboard keeps its tabs on one line and leaves room for names. */
+@media (max-width: 440px) {
+  .leader-tabs {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(max-content, 1fr);
+  }
+  .leader-tabs .btn { padding: 5px 6px; font-size: clamp(11px, 3.7vw, 16px); }
+  .leader-columns { gap: 10px; }
+  .leader-columns > div:first-child { flex-basis: 84px; }
+  .leader-list li { gap: 6px; padding: 4px 2px; font-size: 14px; }
+  .leader-list li::before { width: 22px; }
+  .swatch[aria-pressed='true'] { font-weight: 400; }
 }

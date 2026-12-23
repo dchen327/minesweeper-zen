@@ -101,13 +101,17 @@ export function undoRun(run: string): Promise<void> {
   return post({ action: 'undo', run }).then(() => {})
 }
 
-/** Retried, since the time away counts as playing until the server hears of the return. */
-export function resumeRun(run: string): void {
+/**
+ * Retried, since the time away counts as playing until the server hears of the return.
+ * Reports how long the server has timed the game for, in ms.
+ */
+export function resumeRun(run: string, onElapsed?: (ms: number) => void): void {
   void (async () => {
     for (const wait of [0, 1000, 3000]) {
       if (wait) await sleep(wait)
       try {
-        await post({ action: 'resume', run })
+        const { elapsed } = (await post({ action: 'resume', run })) as { elapsed?: number }
+        if (typeof elapsed === 'number') onElapsed?.(elapsed)
         return
       } catch {
         // Try again.
@@ -116,12 +120,20 @@ export function resumeRun(run: string): void {
   })()
 }
 
-export async function finishRun(run: string, seconds: number): Promise<{ seconds: number; qualifies: boolean }> {
-  return (await post({ action: 'finish', run, seconds }, 8_000)) as { seconds: number; qualifies: boolean }
+export async function finishRun(run: string, seconds: number): Promise<{ seconds: number | null; qualifies: boolean }> {
+  return (await post({ action: 'finish', run, seconds }, 8_000)) as { seconds: number | null; qualifies: boolean }
 }
 
 /** The server answered, and the time is not in the top 10. */
-export class NotTopError extends Error {}
+export class NotTopError extends Error {
+  /** The server's time for the game, when it gave one. */
+  seconds: number | null
+
+  constructor(message: string, seconds: number | null = null) {
+    super(message)
+    this.seconds = seconds
+  }
+}
 
 /** A win the server accepted, with the time that will go on the board. */
 export type ConfirmedWin = { run: string; seconds: number }
@@ -134,14 +146,15 @@ export async function confirmWin(run: string, seconds: number): Promise<Confirme
   let lastError: unknown
   for (const wait of [0, 600, 1500, 3000]) {
     if (wait) await sleep(wait)
+    let result: { seconds: number | null; qualifies: boolean }
     try {
-      const result = await finishRun(run, seconds)
-      if (result.qualifies) return { run, seconds: result.seconds }
+      result = await finishRun(run, seconds)
+      if (result.qualifies) return { run, seconds: result.seconds! }
     } catch (error) {
       lastError = error
       continue
     }
-    throw new NotTopError('Not a top 10 time')
+    throw new NotTopError('Not a top 10 time', result.seconds)
   }
   throw lastError
 }

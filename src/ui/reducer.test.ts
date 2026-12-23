@@ -46,3 +46,12 @@ describe('undo', () => {
     expect(reducer(won, { type: 'undo' })).toBe(won)
   })
 })
+
+describe('clock', () => {
+  it('sets the time of a running or won game to what the server says', () => {
+    expect(reducer(playing(), { type: 'clock', ms: 9_000, now: 20_000 }).startedAt).toBe(11_000)
+    const won: GameState = { ...playing(), phase: 'won', endedAt: 15_000 }
+    const settled = reducer(won, { type: 'clock', ms: 9_000, now: 99_000 })
+    expect([settled.startedAt, settled.endedAt]).toEqual([6_000, 15_000])
+  })
+})

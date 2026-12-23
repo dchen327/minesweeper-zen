@@ -41,6 +41,7 @@ export type Action =
   | { type: 'chord'; index: number; now: number }
   | { type: 'undo' }
   | { type: 'pause'; ms: number }
+  | { type: 'clock'; ms: number; now: number }
 
 export function initialState(config: Config): GameState {
   return {
@@ -82,6 +83,11 @@ export function reducer(state: GameState, action: Action): GameState {
         startedAt: state.startedAt + action.ms,
         endedAt: state.endedAt == null ? null : state.endedAt + action.ms,
       }
+    }
+    // Sets how long the game has taken, once the server says the timer was off.
+    case 'clock': {
+      if (state.startedAt == null || (state.phase !== 'playing' && state.phase !== 'won')) return state
+      return { ...state, startedAt: (state.endedAt ?? action.now) - action.ms }
     }
     case 'undo': {
       if (!state.previous) return state
