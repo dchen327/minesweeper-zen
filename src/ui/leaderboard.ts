@@ -92,8 +92,9 @@ export async function startRun(preset: PresetName): Promise<string> {
   return ((await post({ action: 'start', preset })) as { run: string }).run
 }
 
-export function pauseRun(run: string): void {
-  void post({ action: 'pause', run }).catch(() => {})
+/** `moves` is how many have been made, so the server can tell the game really stood still. */
+export function pauseRun(run: string, moves: number): void {
+  void post({ action: 'pause', run, moves }).catch(() => {})
 }
 
 /** Tells the server this game used undo, so it can never be submitted. */
@@ -105,12 +106,12 @@ export function undoRun(run: string): Promise<void> {
  * Retried, since the time away counts as playing until the server hears of the return.
  * Reports how long the server has timed the game for, in ms.
  */
-export function resumeRun(run: string, onElapsed?: (ms: number) => void): void {
+export function resumeRun(run: string, moves: () => number, onElapsed?: (ms: number) => void): void {
   void (async () => {
     for (const wait of [0, 1000, 3000]) {
       if (wait) await sleep(wait)
       try {
-        const { elapsed } = (await post({ action: 'resume', run })) as { elapsed?: number }
+        const { elapsed } = (await post({ action: 'resume', run, moves: moves() })) as { elapsed?: number }
         if (typeof elapsed === 'number') onElapsed?.(elapsed)
         return
       } catch {
@@ -120,8 +121,13 @@ export function resumeRun(run: string, onElapsed?: (ms: number) => void): void {
   })()
 }
 
-export async function finishRun(run: string, seconds: number): Promise<{ seconds: number | null; qualifies: boolean }> {
-  return (await post({ action: 'finish', run, seconds }, 8_000)) as { seconds: number | null; qualifies: boolean }
+/** The board and every move, so the server can replay the game. */
+export type Proof = { mines: number[]; moves: number[] }
+
+type Finish = { seconds: number | null; qualifies: boolean; verified?: boolean }
+
+export async function finishRun(run: string, seconds: number, proof: Proof | null): Promise<Finish> {
+  return (await post({ action: 'finish', run, seconds, ...proof }, 8_000)) as Finish
 }
 
 /** The server answered, and the time is not in the top 10. */
@@ -129,9 +135,13 @@ export class NotTopError extends Error {
   /** The server's time for the game, when it gave one. */
   seconds: number | null
 
-  constructor(message: string, seconds: number | null = null) {
+  /** Set when the moves did not add up, rather than the time being too slow. */
+  unverified: boolean
+
+  constructor(message: string, seconds: number | null = null, unverified = false) {
     super(message)
     this.seconds = seconds
+    this.unverified = unverified
   }
 }
 
@@ -142,19 +152,19 @@ export type ConfirmedWin = { run: string; seconds: number }
  * Stops the server clock and resolves once the time is confirmed as a
  * top 10. Retrying is safe, since the server keeps the first finish it receives.
  */
-export async function confirmWin(run: string, seconds: number): Promise<ConfirmedWin> {
+export async function confirmWin(run: string, seconds: number, proof: Proof | null = null): Promise<ConfirmedWin> {
   let lastError: unknown
   for (const wait of [0, 600, 1500, 3000]) {
     if (wait) await sleep(wait)
-    let result: { seconds: number | null; qualifies: boolean }
+    let result: Finish
     try {
-      result = await finishRun(run, seconds)
+      result = await finishRun(run, seconds, proof)
       if (result.qualifies) return { run, seconds: result.seconds! }
     } catch (error) {
       lastError = error
       continue
     }
-    throw new NotTopError('Not a top 10 time', result.seconds)
+    throw new NotTopError('Not a top 10 time', result.seconds, result.verified === false)
   }
   throw lastError
 }

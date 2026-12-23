@@ -21,6 +21,7 @@ type StoredGame = {
   marked?: number[]
   drillSafe: number[] | null
   drillMine: number[] | null
+  moves?: number[]
   previous: StoredPrevious | null
 }
 
@@ -51,6 +52,7 @@ export function snapshotGame(state: GameState, now: number): StoredGame | null {
     marked: [...board.marked],
     drillSafe: state.drill ? [...state.drill.safe] : null,
     drillMine: state.drill ? [...state.drill.mine] : null,
+    moves: state.moves ? [...state.moves] : undefined,
     previous: storedPrevious(state),
   }
 }
@@ -110,6 +112,7 @@ export function restoreGame(value: unknown, now: number): GameState | null {
     pendingClick: null,
     failure: false,
     drill,
+    moves: stored.moves ?? null,
     previous: readPrevious(stored.previous, board, startedAt),
   }
 }
@@ -163,6 +166,7 @@ function readStored(value: unknown): StoredGame | null {
     marked: Array.isArray(record.marked) ? record.marked : undefined,
     drillSafe: Array.isArray(record.drillSafe) ? record.drillSafe : null,
     drillMine: Array.isArray(record.drillMine) ? record.drillMine : null,
+    moves: Array.isArray(record.moves) && record.moves.every(Number.isInteger) ? record.moves : undefined,
     previous: readStoredPrevious(record.previous),
   }
 }

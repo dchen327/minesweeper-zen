@@ -26,6 +26,7 @@ import {
   saveClaim,
   saveOpenRun,
   startRun,
+  type Proof,
   undoRun,
   type ConfirmedWin,
 } from './leaderboard'
@@ -244,9 +245,9 @@ export function Game() {
     if (!run || resumed.current?.phase !== 'playing') return
     // Closing the page paused the server clock. That request can land after this one,
     // so ask again shortly, or the clock would stay stopped for the rest of the game.
-    resumeRun(run, syncClock())
+    resumeRun(run, movesMade, syncClock())
     const timer = window.setTimeout(() => {
-      if (stateRef.current.phase === 'playing' && document.visibilityState === 'visible') resumeRun(run, syncClock())
+      if (stateRef.current.phase === 'playing' && document.visibilityState === 'visible') resumeRun(run, movesMade, syncClock())
     }, 1500)
     return () => window.clearTimeout(timer)
   }, [])
@@ -266,7 +267,10 @@ export function Game() {
     function onHide() {
       hiddenAt = Date.now()
       writeGame(stateRef.current)
-      if (runRef.current && stateRef.current.phase === 'playing') void runRef.current.then(pauseRun)
+      if (runRef.current && stateRef.current.phase === 'playing') {
+        const moves = movesMade()
+        void runRef.current.then((run) => pauseRun(run, moves))
+      }
     }
     function onShow() {
       if (hiddenAt == null) return
@@ -275,7 +279,7 @@ export function Game() {
       if (away > 0 && stateRef.current.phase === 'playing') dispatch({ type: 'pause', ms: away })
       if (runRef.current && stateRef.current.phase === 'playing') {
         const sync = syncClock()
-        void runRef.current.then((run) => resumeRun(run, sync))
+        void runRef.current.then((run) => resumeRun(run, movesMade, sync))
       }
     }
     function onVisibility() {
@@ -574,6 +578,16 @@ export function Game() {
     persist({ scores: nextScores, best: result.best })
   }
 
+  function movesMade() {
+    return stateRef.current.moves?.length ?? 0
+  }
+
+  function proofOfWin(): Proof | null {
+    const { board, moves } = stateRef.current
+    if (!board || !moves) return null
+    return { mines: [...board.mines].flatMap((mine, index) => (mine ? [index] : [])), moves }
+  }
+
   /** Moves the timer forward if the server has timed this game for noticeably longer. */
   function syncClock() {
     const token = tokenRef.current
@@ -600,11 +614,17 @@ export function Game() {
   /** Stops the server's clock and takes over the time it gives, whether or not it ranks. */
   function confirmTime(id: string, preset: PresetName, seconds: number): Promise<ConfirmedWin> {
     const token = tokenRef.current
-    const confirmed = confirmWin(id, seconds)
+    const confirmed = confirmWin(id, seconds, proofOfWin())
     confirmed.then(
       (win) => settleTime(token, preset, win.seconds),
       (error) => {
-        if (error instanceof NotTopError && error.seconds != null) settleTime(token, preset, error.seconds)
+        if (!(error instanceof NotTopError)) return
+        if (error.seconds != null) settleTime(token, preset, error.seconds)
+        if (!error.unverified || token !== tokenRef.current) return
+        setTopScore(null)
+        setTopScoreOpen(false)
+        saveClaim(null)
+        setUnranked('Not ranked: this game couldn’t be checked')
       },
     )
     return confirmed

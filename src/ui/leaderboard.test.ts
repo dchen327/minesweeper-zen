@@ -64,7 +64,7 @@ describe('the time that is ranked', () => {
     const started = Date.now()
     for (const { at, action } of between) {
       vi.setSystemTime(started + at)
-      await call({ action, run })
+      await call({ action, run, moves: 1 })
     }
     vi.setSystemTime(started + ms)
     const { seconds } = await call({ action: 'finish', run, seconds: claimed })

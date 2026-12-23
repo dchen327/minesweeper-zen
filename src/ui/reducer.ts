@@ -16,6 +16,11 @@ export type GameState = {
   failure: boolean
   /** Set during training. The round ends when these cells are resolved. */
   drill: Drill | null
+  /**
+   * Every move that opened cells: the index for a click, or -1 - index for a chord.
+   * Null for a game saved before moves were kept.
+   */
+  moves: number[] | null
   /** The position before the latest move, so one accidental death can be taken back. */
   previous: History | null
 }
@@ -53,6 +58,7 @@ export function initialState(config: Config): GameState {
     pendingClick: null,
     failure: false,
     drill: null,
+    moves: [],
     previous: null,
   }
 }
@@ -108,7 +114,9 @@ export function reducer(state: GameState, action: Action): GameState {
           ? revealCell(state.board, action.index)
           : chord(state.board, action.index)
       if (board === state.board) return state
-      return remember(state, afterMove(state, board, action.now))
+      const move = action.type === 'reveal' ? action.index : -1 - action.index
+      const moves = state.moves && [...state.moves, move]
+      return remember(state, { ...afterMove(state, board, action.now), moves })
     }
     default:
       return state
@@ -141,7 +149,7 @@ function start(state: GameState, mines: Uint8Array, now: number): GameState {
   if (state.phase !== 'generating' || state.pendingClick == null) return state
   const board = revealCell(createBoard(state.config.width, state.config.height, mines), state.pendingClick)
   return settle(
-    { ...state, pendingClick: null, failure: false, startedAt: now, endedAt: null },
+    { ...state, pendingClick: null, failure: false, startedAt: now, endedAt: null, moves: [state.pendingClick] },
     board,
     now,
   )
