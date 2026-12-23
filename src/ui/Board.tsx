@@ -17,6 +17,8 @@ type Props = {
   onNext: () => void
   pattern: ReadonlySet<number>
   undo: boolean
+  /** Seconds an undo adds, or null when nothing is timed. */
+  undoCost: number | null
   onUndo: () => void
   /** Loss is covered until the player asks to see the mines. */
   covered: boolean
@@ -38,6 +40,7 @@ export function Board({
   onNext,
   pattern,
   undo,
+  undoCost,
   onUndo,
   covered,
   onShowBoard,
@@ -87,6 +90,13 @@ export function Board({
         <div className="lost-cover" role="dialog" aria-label="Game over">
           <div>
             <p className="lost-title">You lost</p>
+            {undo && undoCost != null && (
+              <p className="lost-note">
+                Undo adds {undoCost} seconds.
+                <br />
+                Not ranked if you show the board first.
+              </p>
+            )}
             <div className="lost-actions">
             {undo && (
               <button type="button" className="btn" onClick={onUndo}>
@@ -102,7 +112,7 @@ export function Board({
       )}
       {undo && !covered && (
         <button type="button" className="undo-mid" onClick={onUndo}>
-          Undo
+          {undoCost == null ? 'Undo' : `Undo (+${undoCost}s, not ranked)`}
         </button>
       )}
       {solved && (

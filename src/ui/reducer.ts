@@ -44,7 +44,7 @@ export type Action =
   | { type: 'reveal'; index: number; now: number }
   | { type: 'flag'; index: number; now: number; marks?: boolean }
   | { type: 'chord'; index: number; now: number }
-  | { type: 'undo' }
+  | { type: 'undo'; now: number; penaltyMs: number }
   | { type: 'pause'; ms: number }
   | { type: 'clock'; ms: number; now: number }
 
@@ -98,7 +98,15 @@ export function reducer(state: GameState, action: Action): GameState {
     case 'undo': {
       if (!state.previous) return state
       if (state.phase !== 'lost') return state
-      return { ...state, ...state.previous, previous: null }
+      // The clock stood still since the loss. Undo carries on from there, plus its cost.
+      const played = state.startedAt == null ? null : (state.endedAt ?? action.now) - state.startedAt
+      return {
+        ...state,
+        ...state.previous,
+        startedAt: played == null ? null : action.now - played - action.penaltyMs,
+        moves: state.moves && state.moves.slice(0, -1),
+        previous: null,
+      }
     }
     case 'flag': {
       if (state.phase !== 'playing' || !state.board) return state

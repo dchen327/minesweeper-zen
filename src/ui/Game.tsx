@@ -27,6 +27,7 @@ import {
   saveOpenRun,
   startRun,
   type Proof,
+  UNDO_SECONDS,
   undoRun,
   type ConfirmedWin,
 } from './leaderboard'
@@ -132,6 +133,7 @@ export function Game() {
   /** Why a win cannot go on the leaderboard, so a missing prompt is never a mystery. */
   const [unranked, setUnranked] = useState<string | null>(null)
   const undoneRef = useRef(openRun.current?.undone ?? false)
+  const undosRef = useRef(openRun.current?.undos ?? 0)
   /** Server-timed run for the current game; the leaderboard trusts only the server's clock. */
   const runRef = useRef<Promise<string> | null>(openRun.current?.run ? Promise.resolve(openRun.current.run) : null)
   const [marks, setMarks] = useState(saved.current.marks)
@@ -191,7 +193,7 @@ export function Game() {
     const run = runRef.current
     runRef.current = null
     saveOpenRun(null)
-    if (undoneRef.current) setUnranked('Not ranked: undo was used')
+    if (undoneRef.current) setUnranked('Not ranked: undo was used after showing the board')
     else if (!run) setUnranked('Not ranked: the page was reloaded mid-game')
     else void offerTopScore(run, preset, seconds)
     beforeWin.current = { best: bestRef.current, scores: saveRef.current.scores }
@@ -201,6 +203,13 @@ export function Game() {
   useEffect(() => {
     writeGame(state)
   }, [state])
+
+  // The clock stands still on the loss screen, in case the loss is taken back.
+  useEffect(() => {
+    if (phase !== 'lost' || !runRef.current) return
+    const moves = movesMade()
+    runRef.current.then((run) => pauseRun(run, moves)).catch(() => {})
+  }, [phase])
 
   useEffect(() => {
     if (phase !== 'playing' || training) return
@@ -542,6 +551,7 @@ export function Game() {
   function dropRun() {
     runRef.current = null
     undoneRef.current = false
+    undosRef.current = 0
     saveOpenRun(null)
     setUnranked(null)
     setTopScore(null)
@@ -585,14 +595,17 @@ export function Game() {
     persist({ scores: nextScores, best: result.best })
   }
 
+  /** A losing move does not count, since undo removes it. */
   function movesMade() {
-    return stateRef.current.moves?.length ?? 0
+    const { moves, phase } = stateRef.current
+    const made = moves?.length ?? 0
+    return phase === 'lost' ? Math.max(0, made - 1) : made
   }
 
   function proofOfWin(): Proof | null {
     const { board, moves } = stateRef.current
     if (!board || !moves) return null
-    return { mines: [...board.mines].flatMap((mine, index) => (mine ? [index] : [])), moves }
+    return { mines: [...board.mines].flatMap((mine, index) => (mine ? [index] : [])), moves, undos: undosRef.current }
   }
 
   /** Moves the timer forward if the server has timed this game for noticeably longer. */
@@ -861,18 +874,29 @@ export function Game() {
     beginRun()
   }
 
-  /** Takes back a loss and marks the leaderboard run, since an undone game cannot be submitted. */
+  /** Showing the board gives every mine away, so a game undone after that is not ranked. */
+  function showBoard() {
+    setBoardShown(true)
+    if (trainingRef.current) return
+    undoneRef.current = true
+    keepRun(loadOpenRun()?.run ?? null)
+  }
+
+  function keepRun(run: string | null) {
+    saveOpenRun({ run, undone: undoneRef.current, undos: undosRef.current })
+  }
+
+  /** Takes back a loss, for a cost in time. */
   function undoLoss() {
     if (stateRef.current.phase !== 'lost' || !stateRef.current.previous) return
-    undoneRef.current = true
-    saveOpenRun({ run: loadOpenRun()?.run ?? null, undone: true })
-    const run = runRef.current
-    if (run) {
-      const marked = run.then((id) => undoRun(id).then(() => id))
-      marked.catch(() => {})
-      runRef.current = marked
+    if (!trainingRef.current) {
+      undosRef.current++
+      keepRun(loadOpenRun()?.run ?? null)
+      const sync = syncClock()
+      const undo = () => ({ undos: undosRef.current, seen: undoneRef.current, moves: movesMade() })
+      runRef.current?.then((id) => undoRun(id, undo, sync)).catch(() => {})
     }
-    dispatch({ type: 'undo' })
+    dispatch({ type: 'undo', now: Date.now(), penaltyMs: UNDO_SECONDS * 1000 })
   }
 
   const undoRef = useRef<() => void>(() => {})
@@ -884,8 +908,8 @@ export function Game() {
     runRef.current = run
     run?.then(
       (id) => {
-        // Skipped when this game was undone, finished or replaced before the server answered.
-        if (runRef.current === run) saveOpenRun({ run: id, undone: false })
+        // Skipped when this game was finished or replaced before the server answered.
+        if (runRef.current === run) keepRun(id)
       },
       () => {},
     )
@@ -1464,7 +1488,8 @@ export function Game() {
           undo={canUndo}
           onUndo={undoLoss}
           covered={covered}
-          onShowBoard={() => setBoardShown(true)}
+          onShowBoard={showBoard}
+          undoCost={training ? null : UNDO_SECONDS}
         />
       </div>
 

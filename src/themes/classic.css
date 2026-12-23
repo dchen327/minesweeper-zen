@@ -452,6 +452,15 @@ button { -webkit-tap-highlight-color: transparent; }
   text-align: center;
 }
 
+.lost-note {
+  margin: 0 8px 14px;
+  font-size: 16px;
+  text-wrap: balance;
+  line-height: 1.35;
+  color: var(--ink);
+  text-align: center;
+}
+
 .lost-actions {
   display: flex;
   flex-direction: column;

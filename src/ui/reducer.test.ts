@@ -19,21 +19,24 @@ describe('undo', () => {
     const died = reducer(state, { type: 'reveal', index: 70, now: 5_000 })
     expect(died.phase).toBe('lost')
     expect(died.board!.hit).toBe(70)
-    const back = reducer(died, { type: 'undo' })
+    const back = reducer(died, { type: 'undo', now: 60_000, penaltyMs: 20_000 })
     expect(back.phase).toBe('playing')
     expect(back.board!.status).toBe('playing')
     expect(back.board!.hit).toBe(-1)
     expect(back.board!.revealed).toEqual(state.board!.revealed)
     expect(back.endedAt).toBeNull()
-    expect(back.startedAt).toBe(1_000)
-    expect(reducer(back, { type: 'undo' })).toBe(back)
+    // Four seconds played, twenty for the undo, and none for the wait on the loss screen.
+    expect(60_000 - back.startedAt!).toBe(24_000)
+    expect(died.moves).toEqual([70])
+    expect(back.moves).toEqual([])
+    expect(reducer(back, { type: 'undo', now: 60_000, penaltyMs: 20_000 })).toBe(back)
   })
 
   it('does not take back a move while the game is still going', () => {
     const state = playing()
     const flagged = reducer(state, { type: 'flag', index: 79, now: 2_000 })
     expect(flagged.board!.flagged[79]).toBe(1)
-    expect(reducer(flagged, { type: 'undo' })).toBe(flagged)
+    expect(reducer(flagged, { type: 'undo', now: 60_000, penaltyMs: 20_000 })).toBe(flagged)
   })
 
   it('leaves a finished win alone', () => {
@@ -43,7 +46,7 @@ describe('undo', () => {
       phase: 'won',
       previous: { board: state.board, phase: 'playing', startedAt: state.startedAt, endedAt: null },
     }
-    expect(reducer(won, { type: 'undo' })).toBe(won)
+    expect(reducer(won, { type: 'undo', now: 60_000, penaltyMs: 20_000 })).toBe(won)
   })
 })
 

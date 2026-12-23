@@ -47,6 +47,9 @@ const MOVES_BURST = 15
 /** How many times a game may leave time away off the clock. */
 const MAX_PAUSES = 20
 
+/** What each undo adds to the clock. Matches UNDO_SECONDS in the page. */
+const UNDO_MS = 20_000
+
 /** Pages opened before moves were sent stay ranked until then. */
 const MOVES_REQUIRED_FROM = Date.parse('2026-12-26T12:00:00Z')
 
@@ -67,8 +70,10 @@ type Run = {
   tooFast?: boolean
   /** Whether the finished game's moves added up. */
   verified?: boolean
-  /** Set once the player takes back a loss; such games never reach the leaderboard. */
+  /** Set when a loss is taken back after seeing the board; such games are never ranked. */
   undone?: boolean
+  /** Undos that cost time instead. */
+  undos?: number
 }
 
 type Entry = { id: string; name: string; seconds: number }
@@ -121,10 +126,31 @@ async function saveRun(id: string, run: Run): Promise<void> {
 
 /** A pause still open at the finish does not count: nobody wins on a hidden page. */
 function elapsedSeconds(run: Run, now: number): number {
-  return Math.max(1, Math.min(MAX_SECONDS, Math.floor((now - run.startedAt - run.pausedMs) / 1000)))
+  return Math.max(1, Math.min(MAX_SECONDS, Math.floor(clockMs(run, now) / 1000)))
 }
 
 const playedMs = (run: Run, now: number) => now - run.startedAt - run.pausedMs
+
+/** What the page's timer should show: the time played, plus the cost of each undo. */
+const clockMs = (run: Run, now: number) => playedMs(run, now) + (run.undos ?? 0) * UNDO_MS
+
+/** The page sends its total, so a repeated or lost request never miscounts. */
+function noteUndos(run: Run, undos: number | null): void {
+  if (undos != null) run.undos = Math.max(run.undos ?? 0, Math.min(MAX_SECONDS, undos))
+}
+
+/** Leaves the time away off the clock if no move was made during it. Otherwise it stays on. */
+function endPause(run: Run, moves: number | null, now: number): void {
+  if (run.pausedAt == null) return
+  const same = moves === (run.pausedMoves ?? null) && (moves != null || run.startedAt < MOVES_REQUIRED_FROM)
+  const pauses = run.pauses ?? 0
+  if (same && pauses < MAX_PAUSES) {
+    run.pausedMs += now - run.pausedAt
+    run.pauses = pauses + 1
+  }
+  run.pausedAt = null
+  run.pausedMoves = null
+}
 
 const count = (value: unknown): number | null => (Number.isInteger(value) && (value as number) >= 0 ? (value as number) : null)
 
@@ -300,34 +326,30 @@ export default async function handler(req: Req, res: Res) {
 
     if (body.action === 'resume') {
       if (run.finishedAt == null && run.pausedAt != null) {
-        const moves = count(body.moves)
-        const same = moves === (run.pausedMoves ?? null) && (moves != null || run.startedAt < MOVES_REQUIRED_FROM)
-        const pauses = run.pauses ?? 0
-        // Otherwise the time away stays on the clock, and the page's timer catches up.
-        if (same && pauses < MAX_PAUSES) {
-          run.pausedMs += now - run.pausedAt
-          run.pauses = pauses + 1
-        }
-        run.pausedAt = null
-        run.pausedMoves = null
+        endPause(run, count(body.moves), now)
         await saveRun(id, run)
       }
       // The page corrects its timer with this, so the two never drift apart unseen.
-      return res.status(200).json({ ok: true, elapsed: playedMs(run, now) })
+      return res.status(200).json({ ok: true, elapsed: clockMs(run, now) })
     }
 
     if (body.action === 'undo') {
-      // One-way: a run marked undone can never qualify, whatever the page does later.
-      if (!run.undone) {
-        run.undone = true
+      const undos = count(body.undos)
+      if (run.finishedAt == null) {
+        // One-way: an undo after seeing the whole board can never qualify. Pages opened
+        // before undo cost time send no count, and already say the game is not ranked.
+        if (undos == null || body.seen === true) run.undone = true
+        noteUndos(run, undos)
+        endPause(run, count(body.moves), now)
         await saveRun(id, run)
       }
-      return res.status(200).json({ ok: true })
+      return res.status(200).json({ ok: true, elapsed: clockMs(run, now) })
     }
 
     if (body.action === 'finish') {
       if (run.undone) return res.status(200).json({ seconds: null, qualifies: false })
       if (run.finishedAt == null) {
+        noteUndos(run, count(body.undos))
         run.seconds = settledSeconds(elapsedSeconds(run, now), body.seconds)
         run.verified = verify(run, body, now)
         run.finishedAt = now
@@ -341,7 +363,7 @@ export default async function handler(req: Req, res: Res) {
     if (body.action === 'submit') {
       const name = cleanName(body.name)
       if (!name) return res.status(400).json({ error: 'Enter a name' })
-      if (run.undone) return res.status(400).json({ error: 'Games with undo cannot be saved' })
+      if (run.undone) return res.status(400).json({ error: 'This game used undo and cannot be saved' })
       if (run.finishedAt == null || run.seconds == null) return res.status(400).json({ error: 'Game not finished' })
       if (run.verified === false) return res.status(400).json({ error: 'This game could not be checked' })
       if (run.submitted) return res.status(400).json({ error: 'Score already saved' })

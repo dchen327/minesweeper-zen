@@ -97,9 +97,20 @@ export function pauseRun(run: string, moves: number): void {
   void post({ action: 'pause', run, moves }).catch(() => {})
 }
 
-/** Tells the server this game used undo, so it can never be submitted. */
-export function undoRun(run: string): Promise<void> {
-  return post({ action: 'undo', run }).then(() => {})
+/** What each undo adds to the clock. The server adds the same. */
+export const UNDO_SECONDS = 20
+
+export type Undo = {
+  /** Every undo in this game so far, so a request that repeats is not counted twice. */
+  undos: number
+  /** The whole board was shown first, which takes the game off the leaderboard. */
+  seen: boolean
+  moves: number
+}
+
+/** Puts the server's clock back in step after a loss is taken back. */
+export function undoRun(run: string, undo: () => Undo, onElapsed: (ms: number) => void): void {
+  restartClock(() => ({ action: 'undo', run, ...undo() }), onElapsed)
 }
 
 /**
@@ -107,11 +118,15 @@ export function undoRun(run: string): Promise<void> {
  * Reports how long the server has timed the game for, in ms.
  */
 export function resumeRun(run: string, moves: () => number, onElapsed?: (ms: number) => void): void {
+  restartClock(() => ({ action: 'resume', run, moves: moves() }), onElapsed)
+}
+
+function restartClock(body: () => Record<string, unknown>, onElapsed?: (ms: number) => void): void {
   void (async () => {
     for (const wait of [0, 1000, 3000]) {
       if (wait) await sleep(wait)
       try {
-        const { elapsed } = (await post({ action: 'resume', run, moves: moves() })) as { elapsed?: number }
+        const { elapsed } = (await post(body())) as { elapsed?: number }
         if (typeof elapsed === 'number') onElapsed?.(elapsed)
         return
       } catch {
@@ -122,7 +137,7 @@ export function resumeRun(run: string, moves: () => number, onElapsed?: (ms: num
 }
 
 /** The board and every move, so the server can replay the game. */
-export type Proof = { mines: number[]; moves: number[] }
+export type Proof = { mines: number[]; moves: number[]; undos: number }
 
 type Finish = { seconds: number | null; qualifies: boolean; verified?: boolean }
 
@@ -175,7 +190,12 @@ export function looksTop(entries: LeaderEntry[] | undefined, seconds: number): b
 }
 
 /** The server-timed run of the game in progress, stored so a reload keeps the game ranked. */
-export type OpenRun = { run: string | null; undone: boolean }
+export type OpenRun = {
+  run: string | null
+  /** The game can no longer be ranked. */
+  undone: boolean
+  undos: number
+}
 
 const RUN_KEY = 'minesweeper-zen.run'
 
@@ -192,7 +212,7 @@ export function loadOpenRun(): OpenRun | null {
   try {
     const open = JSON.parse(localStorage.getItem(RUN_KEY) ?? 'null') as OpenRun | null
     if (!open) return null
-    return { run: typeof open.run === 'string' ? open.run : null, undone: open.undone === true }
+    return { run: typeof open.run === 'string' ? open.run : null, undone: open.undone === true, undos: Number.isInteger(open.undos) ? open.undos : 0 }
   } catch {
     return null
   }

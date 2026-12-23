@@ -165,3 +165,41 @@ describe('time away', () => {
     expect((await call({ action: 'resume', run, moves: 8 })).elapsed).toBe(25_000)
   })
 })
+
+describe('undo', () => {
+  /** Loses after 10s, waits on the loss screen, takes it back, and wins 10s later. */
+  async function undone(undo: object, { sent = true, repeat = 1, finish = {} } = {}) {
+    const game = play('intermediate', 7)
+    const { run } = await call({ action: 'start', preset: 'intermediate' })
+    wait(10_000)
+    await call({ action: 'pause', run, moves: 5 })
+    wait(300_000)
+    let elapsed = 0
+    if (sent) for (let i = 0; i < repeat; i++) elapsed = (await call({ action: 'undo', run, moves: 5, ...undo })).elapsed
+    wait(10_000)
+    const end = await call({ action: 'finish', run, seconds: 40, ...game, ...finish })
+    await call({ action: 'submit', run, name: 'Me' })
+    return { elapsed, seconds: end.seconds, ranked: end.qualifies, saved: added.length }
+  }
+
+  it('adds 20 seconds each, leaves the loss screen off the clock, and stays ranked', async () => {
+    expect(await undone({ undos: 1 })).toEqual({ elapsed: 30_000, seconds: 40, ranked: true, saved: 1 })
+    added = []
+    expect(await undone({ undos: 1 }, { repeat: 3 })).toEqual({ elapsed: 30_000, seconds: 40, ranked: true, saved: 1 })
+    added = []
+    expect(await undone({ undos: 2 }, { finish: { seconds: 60 } })).toEqual({ elapsed: 50_000, seconds: 60, ranked: true, saved: 1 })
+  })
+
+  it('cannot be hidden by claiming the time without it', async () => {
+    expect((await undone({ undos: 1 }, { finish: { seconds: 20 } })).seconds).toBe(40)
+  })
+
+  it('still counts when only the finish mentions it', async () => {
+    expect((await undone({}, { sent: false, finish: { undos: 1 } })).seconds).toBe(340)
+  })
+
+  it('is not ranked after the board was shown, or from a page that predates the cost', async () => {
+    expect(await undone({ undos: 1, seen: true })).toMatchObject({ ranked: false, saved: 0 })
+    expect(await undone({})).toMatchObject({ ranked: false, saved: 0 })
+  })
+})

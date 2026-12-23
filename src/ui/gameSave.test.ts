@@ -77,7 +77,7 @@ describe('saved game', () => {
     const died = reducer(state, { type: 'reveal', index: 70, now: 9_000 })
     const restored = restoreGame(snapshotGame(died, 30_000), 40_000)
     expect(restored!.phase).toBe('lost')
-    const back = reducer(restored!, { type: 'undo' })
+    const back = reducer(restored!, { type: 'undo', now: 60_000, penaltyMs: 20_000 })
     expect(back.phase).toBe('playing')
     expect(back.board!.hit).toBe(-1)
     expect(back.board!.revealed).toEqual(state.board!.revealed)
