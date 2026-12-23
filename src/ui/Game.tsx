@@ -245,7 +245,10 @@ export function Game() {
     if (!run || resumed.current?.phase !== 'playing') return
     // Closing the page paused the server clock. That request can land after this one,
     // so ask again shortly, or the clock would stay stopped for the rest of the game.
-    resumeRun(run, movesMade, syncClock())
+    // Reloaded in a background tab, the game is still paused: say so, in case the old page
+    // could not, and leave the return to the visibility handler.
+    if (document.visibilityState === 'hidden') pauseRun(run, movesMade())
+    else resumeRun(run, movesMade, syncClock())
     const timer = window.setTimeout(() => {
       if (stateRef.current.phase === 'playing' && document.visibilityState === 'visible') resumeRun(run, movesMade, syncClock())
     }, 1500)
@@ -263,10 +266,14 @@ export function Game() {
   }, [])
 
   useEffect(() => {
-    let hiddenAt: number | null = null
+    // A page can load in a background tab, where the game waits until it is looked at.
+    let hiddenAt: number | null = document.visibilityState === 'hidden' ? Date.now() : null
     function onHide() {
-      hiddenAt = Date.now()
-      writeGame(stateRef.current)
+      // Closing a tab that was already hidden must not count the time away as played.
+      if (hiddenAt == null) {
+        hiddenAt = Date.now()
+        writeGame(stateRef.current)
+      }
       if (runRef.current && stateRef.current.phase === 'playing') {
         const moves = movesMade()
         void runRef.current.then((run) => pauseRun(run, moves))
