@@ -143,9 +143,8 @@ export function Game() {
   useEffect(() => {
     if (trainingRef.current) return
     if (phase !== 'won' || startedAt == null || endedAt == null) return
-    if (scored.current === endedAt) return
+    if (scored.current != null) return
     scored.current = endedAt
-    setTopScore(null)
     const seconds = Math.min(MAX_SECONDS, Math.floor((endedAt - startedAt) / 1000))
     const preset = config.preset
     const run = runRef.current
@@ -206,7 +205,7 @@ export function Game() {
       if (hiddenAt == null) return
       const away = Date.now() - hiddenAt
       hiddenAt = null
-      if (away > 0) dispatch({ type: 'pause', ms: away })
+      if (away > 0 && stateRef.current.phase === 'playing') dispatch({ type: 'pause', ms: away })
       if (runRef.current && stateRef.current.phase === 'playing') void runRef.current.then(resumeRun)
     }
     function onVisibility() {
