@@ -432,6 +432,7 @@ button { -webkit-tap-highlight-color: transparent; }
   inset: 0;
   background: rgba(28, 28, 28, 0.38);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 16px;
   z-index: 5;
@@ -439,6 +440,8 @@ button { -webkit-tap-highlight-color: transparent; }
 
 .dialog {
   width: min(420px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
   background: var(--panel);
   border: 3px solid;
   border-color: var(--bevel-light) var(--bevel-darker) var(--bevel-darker) var(--bevel-light);
@@ -485,6 +488,7 @@ button { -webkit-tap-highlight-color: transparent; }
 
 .leader-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 10px;
 }
@@ -513,7 +517,11 @@ button { -webkit-tap-highlight-color: transparent; }
 
 .leader-list li.me { background: #ffe56a; }
 
-.leader-name { flex: 1; }
+.leader-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 
 .leader-time { font-variant-numeric: tabular-nums; }
 
@@ -540,6 +548,8 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 
 .leader-columns > div { flex: 1; min-width: 0; }
+/* Your times are short, so the global names get the room. */
+.leader-columns > div:first-child { flex: 0 1 84px; }
 .leader-columns .leader-list { min-width: 0; }
 
 .banner {
@@ -548,6 +558,8 @@ button { -webkit-tap-highlight-color: transparent; }
   justify-content: center;
   gap: 10px;
 }
+
+.unranked { color: #555; }
 
 .banner-add {
   height: 28px;

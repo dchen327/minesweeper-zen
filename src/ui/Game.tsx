@@ -13,7 +13,22 @@ import { Board } from './Board'
 import { Dialog } from './Dialog'
 import { Header } from './Header'
 import { LeaderboardDialog } from './Leaderboard'
-import { finishRun, pauseRun, prefetchLeaderboards, resumeRun, startRun, undoRun } from './leaderboard'
+import {
+  NotTopError,
+  cachedTop,
+  confirmWin,
+  loadClaim,
+  loadOpenRun,
+  looksTop,
+  pauseRun,
+  prefetchLeaderboards,
+  resumeRun,
+  saveClaim,
+  saveOpenRun,
+  startRun,
+  undoRun,
+  type ConfirmedWin,
+} from './leaderboard'
 import { TopScoreDialog } from './TopScore'
 import { loadGame, writeGame } from './gameSave'
 import { initialState, reducer } from './reducer'
@@ -93,13 +108,20 @@ export function Game() {
   const trainingRef = useRef(trainingOn)
   const [sound, setSound] = useState(saved.current.sound)
   const [leaderboardOpen, setLeaderboardOpen] = useState(false)
+  /** The leaderboard run of a game picked up again after a reload. */
+  const openRun = useRef(resumed.current && !resumed.current.drill && resumed.current.phase !== 'won' ? loadOpenRun() : null)
   /** Set when a win makes the global top 10, so the player can add their name. */
-  const [topScore, setTopScore] = useState<{ preset: PresetName; seconds: number; run: Promise<string> } | null>(null)
+  const [topScore, setTopScore] = useState<{ id: string; preset: PresetName; seconds: number; run: Promise<ConfirmedWin> } | null>(
+    null,
+  )
   /** The name form can be dismissed and reopened from the banner until the score is saved. */
   const [topScoreOpen, setTopScoreOpen] = useState(false)
   const [topScoreSaved, setTopScoreSaved] = useState(false)
+  /** Why a win cannot go on the leaderboard, so a missing prompt is never a mystery. */
+  const [unranked, setUnranked] = useState<string | null>(null)
+  const undoneRef = useRef(openRun.current?.undone ?? false)
   /** Server-timed run for the current game; the leaderboard trusts only the server's clock. */
-  const runRef = useRef<Promise<string> | null>(null)
+  const runRef = useRef<Promise<string> | null>(openRun.current?.run ? Promise.resolve(openRun.current.run) : null)
   const [marks, setMarks] = useState(saved.current.marks)
   const marksRef = useRef(marks)
   marksRef.current = marks
@@ -124,10 +146,15 @@ export function Game() {
   const gridRef = useRef<HTMLDivElement>(null)
   const touchLock = useRef(0)
   const gesture = useRef({ left: false, right: false, middle: false, chord: false, acted: false, fromBoard: false })
-  const scored = useRef<number | null>(null)
+  // A win restored from storage was already scored before the page closed.
+  const scored = useRef<number | null>(resumed.current?.phase === 'won' ? resumed.current.endedAt : null)
   const bestRef = useRef(best)
   bestRef.current = best
   const modalRef = useRef(false)
+  const settingsOpenRef = useRef(false)
+  settingsOpenRef.current = settingsOpen
+  /** The current press closes the settings, so the board must not treat it as a move. */
+  const dismissing = useRef(false)
 
   const { config, phase, board, startedAt, endedAt, pendingClick, failure } = state
   modalRef.current = settingsOpen || failure || leaderboardOpen || (topScore != null && topScoreOpen)
@@ -150,19 +177,10 @@ export function Game() {
     const preset = config.preset
     const run = runRef.current
     runRef.current = null
-    if (run) {
-      // Show the prompt at once; the server confirms in the background, and the
-      // prompt closes itself if the time turns out not to qualify.
-      const confirmed = run.then(async (id) => {
-        const result = await finishRun(id)
-        if (!result.qualifies) throw new Error('not a top time')
-        return id
-      })
-      confirmed.catch(() => setTopScore((current) => (current?.run === confirmed ? null : current)))
-      setTopScore({ preset, seconds, run: confirmed })
-      setTopScoreSaved(false)
-      setTopScoreOpen(true)
-    }
+    saveOpenRun(null)
+    if (undoneRef.current) setUnranked('Not ranked: undo was used')
+    else if (!run) setUnranked('Not ranked: the page was reloaded mid-game')
+    else void offerTopScore(run, preset, seconds)
     const nextScores = recordScore(saveRef.current.scores, preset, seconds)
     setScores(nextScores)
     persist({ scores: nextScores })
@@ -181,8 +199,36 @@ export function Game() {
     setHint(null)
   }, [board])
 
+  // On a phone the hinted numbers can be on a part of the board that is scrolled away.
+  useEffect(() => {
+    const field = gridRef.current?.closest('.field')
+    if (!field || pattern.size === 0) return
+    const view = field.getBoundingClientRect()
+    const away = [...field.querySelectorAll('.cell.pattern')].find((cell) => {
+      const box = cell.getBoundingClientRect()
+      return box.left < view.left || box.right > view.right || box.top < view.top || box.bottom > view.bottom
+    })
+    away?.scrollIntoView({ block: 'center', inline: 'center' })
+  }, [pattern])
+
   useEffect(() => {
     prefetchLeaderboards()
+    const claim = loadClaim()
+    if (claim && resumed.current?.phase === 'won') showTopScore(claim.run, claim.preset, claim.seconds, confirmWin(claim.run, claim.seconds))
+    else saveClaim(null)
+    if (!openRun.current) {
+      saveOpenRun(null)
+      return
+    }
+    const run = openRun.current.run
+    if (!run || resumed.current?.phase !== 'playing') return
+    // Closing the page paused the server clock. That request can land after this one,
+    // so ask again shortly, or the clock would stay stopped for the rest of the game.
+    resumeRun(run)
+    const timer = window.setTimeout(() => {
+      if (stateRef.current.phase === 'playing' && document.visibilityState === 'visible') resumeRun(run)
+    }, 1500)
+    return () => window.clearTimeout(timer)
   }, [])
 
   useEffect(() => {
@@ -371,16 +417,26 @@ export function Game() {
   )
 
   useEffect(() => {
-    if (!settingsOpen) return
+    let timer = 0
     function onPointerDown(event: PointerEvent) {
+      if (!event.isPrimary) return
       const target = event.target
-      if (!(target instanceof Element)) return
-      if (target.closest('.settings') || target.closest('.gear')) return
-      setSettingsOpen(false)
+      dismissing.current =
+        settingsOpenRef.current && target instanceof Element && !target.closest('.settings') && !target.closest('.gear')
     }
-    window.addEventListener('pointerdown', onPointerDown)
-    return () => window.removeEventListener('pointerdown', onPointerDown)
-  }, [settingsOpen])
+    // Close after the press has fully landed. Closing moves the board and the header,
+    // so doing it sooner would put the release on something else.
+    function onPointerUp(event: PointerEvent) {
+      if (event.isPrimary && dismissing.current) timer = window.setTimeout(() => setSettingsOpen(false), 50)
+    }
+    window.addEventListener('pointerdown', onPointerDown, true)
+    window.addEventListener('pointerup', onPointerUp, true)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('pointerup', onPointerUp, true)
+    }
+  }, [])
 
   const cellSize = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom))
 
@@ -404,9 +460,7 @@ export function Game() {
 
   function newGame(next = stateRef.current.config) {
     tokenRef.current += 1
-    runRef.current = null
-    setTopScore(null)
-    setTopScoreOpen(false)
+    dropRun()
     stopWorkers()
     scored.current = null
     setNewBest(null)
@@ -416,6 +470,56 @@ export function Game() {
       return
     }
     dispatch({ type: 'new', config: next })
+  }
+
+  /** Forgets the finished or abandoned game's leaderboard entry. */
+  function dropRun() {
+    runRef.current = null
+    undoneRef.current = false
+    saveOpenRun(null)
+    setUnranked(null)
+    setTopScore(null)
+    setTopScoreOpen(false)
+    saveClaim(null)
+  }
+
+  /**
+   * Offers the name form for a win. It opens at once when the time beats the last
+   * board seen, and otherwise only after the server confirms it, so it never
+   * appears just to vanish.
+   */
+  async function offerTopScore(run: Promise<string>, preset: PresetName, seconds: number) {
+    const token = tokenRef.current
+    const current = () => token === tokenRef.current
+    let id: string | null = null
+    try {
+      id = await run
+      if (!current()) return
+      const confirmed = confirmWin(id, seconds)
+      if (looksTop(cachedTop(preset), seconds)) {
+        showTopScore(id, preset, seconds, confirmed)
+        return
+      }
+      await confirmed
+      if (current()) showTopScore(id, preset, seconds, confirmed)
+    } catch (error) {
+      if (current() && !(error instanceof NotTopError)) setUnranked('Couldn’t reach the leaderboard')
+    }
+  }
+
+  function showTopScore(id: string, preset: PresetName, seconds: number, confirmed: Promise<ConfirmedWin>) {
+    const token = tokenRef.current
+    confirmed.catch((error) => {
+      // Nothing left to add. An open form explains why; a network failure keeps the offer.
+      if (token !== tokenRef.current || !(error instanceof NotTopError)) return
+      setTopScoreSaved(true)
+      saveClaim(null)
+    })
+    setTopScore({ id, preset, seconds, run: confirmed })
+    setTopScoreSaved(false)
+    setTopScoreOpen(true)
+    const claim = loadClaim()
+    if (claim?.run !== id) saveClaim({ run: id, preset, seconds, at: Date.now() })
   }
 
   function stopWorkers() {
@@ -537,6 +641,7 @@ export function Game() {
     trainingRef.current = next
     setTraining(next)
     persist({ training: next })
+    dropRun()
     if (next) dealTraining()
     else {
       stopPrefetch()
@@ -626,9 +731,11 @@ export function Game() {
     beginRun()
   }
 
-  /** Starts the server clock for leaderboard timing. Failure just means no leaderboard entry. */
   /** Takes back a loss and marks the leaderboard run, since an undone game cannot be submitted. */
   function undoLoss() {
+    if (stateRef.current.phase !== 'lost' || !stateRef.current.previous) return
+    undoneRef.current = true
+    saveOpenRun({ run: loadOpenRun()?.run ?? null, undone: true })
     const run = runRef.current
     if (run) {
       const marked = run.then((id) => undoRun(id).then(() => id))
@@ -641,9 +748,17 @@ export function Game() {
   const undoRef = useRef<() => void>(() => {})
   undoRef.current = undoLoss
 
+  /** Starts the server clock for leaderboard timing. Failure just means no leaderboard entry. */
   function beginRun() {
-    runRef.current = trainingRef.current ? null : startRun(stateRef.current.config.preset)
-    runRef.current?.catch(() => {})
+    const run = trainingRef.current ? null : startRun(stateRef.current.config.preset)
+    runRef.current = run
+    run?.then(
+      (id) => {
+        // Skipped when this game was undone, finished or replaced before the server answered.
+        if (runRef.current === run) saveOpenRun({ run: id, undone: false })
+      },
+      () => {},
+    )
   }
 
   function cellInfo(index: number) {
@@ -690,6 +805,7 @@ export function Game() {
   function onBoardMouseDown(event: ReactMouseEvent) {
     if (Date.now() < touchLock.current) return
     if (event.button === 1 || event.button === 2) event.preventDefault()
+    if (dismissing.current) return
     const index = indexFrom(event.target)
     if (index == null) return
     hoverRef.current = index
@@ -938,7 +1054,7 @@ export function Game() {
     }
 
     function onStart(event: TouchEvent) {
-      if (modalRef.current) return
+      if (modalRef.current || dismissing.current) return
       if (event.target instanceof Element && event.target.closest('.undo-mid, .solved, .lost-cover')) return
       const points = fingersOnBoard(event)
       if (points.length >= 2) {
@@ -1147,9 +1263,10 @@ export function Game() {
             onLeaderboard={() => setLeaderboardOpen(true)}
           />
         )}
-        {phase === 'won' && (newBest != null || (topScore && !topScoreOpen && !topScoreSaved)) && (
+        {phase === 'won' && (newBest != null || unranked != null || (topScore && !topScoreOpen && !topScoreSaved)) && (
           <p className="banner">
             {newBest != null && <span>New best · {newBest}s</span>}
+            {unranked != null && <span className="unranked">{unranked}</span>}
             {topScore && !topScoreOpen && !topScoreSaved && (
               <button type="button" className="btn banner-add" onClick={() => setTopScoreOpen(true)}>
                 Add to leaderboard
@@ -1189,7 +1306,11 @@ export function Game() {
             seconds={topScore.seconds}
             run={topScore.run}
             onClose={() => setTopScoreOpen(false)}
-            onSaved={() => setTopScoreSaved(true)}
+            onRetry={() => showTopScore(topScore.id, topScore.preset, topScore.seconds, confirmWin(topScore.id, topScore.seconds))}
+            onSaved={() => {
+              setTopScoreSaved(true)
+              saveClaim(null)
+            }}
           />
         )
       )}
@@ -1226,6 +1347,7 @@ function indexFrom(target: EventTarget | null): number | null {
 
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
+  if (target instanceof HTMLInputElement && target.type === 'range') return false
   const tag = target.tagName
   return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable
 }

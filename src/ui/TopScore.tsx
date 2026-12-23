@@ -2,21 +2,23 @@ import { useEffect, useState } from 'react'
 import { PRESETS, type PresetName } from '../presets'
 import { Dialog } from './Dialog'
 import { LeaderboardList } from './Leaderboard'
-import { NAME_MAX, submitScore, type LeaderEntry } from './leaderboard'
+import { NAME_MAX, NotTopError, submitScore, type ConfirmedWin, type LeaderEntry } from './leaderboard'
 
 type Props = {
   preset: PresetName
   seconds: number
   /** Resolves with the server run once the win is confirmed as a top-10 time. */
-  run: Promise<string>
+  run: Promise<ConfirmedWin>
   onClose: () => void
+  /** Asks the server again after it could not be reached. */
+  onRetry: () => void
   /** Called once the score is saved, so the offer to add it can go away. */
   onSaved: () => void
 }
 
 const NAME_KEY = 'minesweeper-zen.name'
 
-export function TopScoreDialog({ preset, seconds, run, onClose, onSaved }: Props) {
+export function TopScoreDialog({ preset, seconds, run, onClose, onRetry, onSaved }: Props) {
   const [name, setName] = useState(() => {
     try {
       return localStorage.getItem(NAME_KEY) ?? ''
@@ -27,11 +29,22 @@ export function TopScoreDialog({ preset, seconds, run, onClose, onSaved }: Props
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<LeaderEntry[] | null>(null)
-  const [checking, setChecking] = useState(true)
+  const [check, setCheck] = useState<'checking' | 'ok' | 'missed' | 'offline'>('checking')
+  /** What the board will show, once the server has said so. */
+  const [ranked, setRanked] = useState(seconds)
+  const checking = check === 'checking'
 
   useEffect(() => {
     let live = true
-    run.then(() => live && setChecking(false)).catch(() => {})
+    setCheck('checking')
+    run.then(
+      (win) => {
+        if (!live) return
+        setRanked(win.seconds)
+        setCheck('ok')
+      },
+      (reason) => live && setCheck(reason instanceof NotTopError ? 'missed' : 'offline'),
+    )
     return () => {
       live = false
     }
@@ -44,7 +57,7 @@ export function TopScoreDialog({ preset, seconds, run, onClose, onSaved }: Props
     setBusy(true)
     setError(null)
     try {
-      const response = await submitScore(await run, trimmed)
+      const response = await submitScore((await run).run, trimmed)
       try {
         localStorage.setItem(NAME_KEY, trimmed)
       } catch {
@@ -58,6 +71,19 @@ export function TopScoreDialog({ preset, seconds, run, onClose, onSaved }: Props
     } finally {
       setBusy(false)
     }
+  }
+
+  if (check === 'missed') {
+    return (
+      <Dialog title="So close" onClose={onClose}>
+        <p className="dialog-note">By the server's clock, this game just missed the global top 10.</p>
+        <div className="dialog-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </Dialog>
+    )
   }
 
   return (
@@ -79,7 +105,7 @@ export function TopScoreDialog({ preset, seconds, run, onClose, onSaved }: Props
           }}
         >
           <p className="dialog-note">
-            {seconds}s on {PRESETS[preset].label} makes the global top 10. Enter your name:
+            {ranked}s on {PRESETS[preset].label} makes the global top 10. Enter your name:
           </p>
           <input
             className="leader-name-input"
@@ -89,14 +115,21 @@ export function TopScoreDialog({ preset, seconds, run, onClose, onSaved }: Props
             aria-label="Your name"
             onChange={(event) => setName(event.target.value)}
           />
+          {check === 'offline' && <p className="dialog-note warn">Couldn’t reach the leaderboard.</p>}
           {error && <p className="dialog-note warn">{error}</p>}
           <div className="dialog-actions">
             <button type="button" className="btn" onClick={onClose}>
               Skip
             </button>
-            <button type="submit" className="btn" disabled={busy || checking || !name.trim()}>
-              {busy ? 'Saving…' : checking ? 'Checking…' : 'Save'}
-            </button>
+            {check === 'offline' ? (
+              <button type="button" className="btn" onClick={onRetry}>
+                Try again
+              </button>
+            ) : (
+              <button type="submit" className="btn" disabled={busy || checking || !name.trim()}>
+                {busy ? 'Saving…' : checking ? 'Checking…' : 'Save'}
+              </button>
+            )}
           </div>
         </form>
       )}

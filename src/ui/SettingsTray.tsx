@@ -68,7 +68,7 @@ export function SettingsTray({
           aria-label="Zoom"
           onChange={(event) => onZoom(Number(event.target.value))}
         />
-        <span>{zoom}px</span>
+        <span>{Math.round(zoom)}px</span>
       </label>
     </div>
   )

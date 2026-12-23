@@ -6,10 +6,13 @@
  *  - "start" opens a run on the server clock and returns a signed run id.
  *  - "pause" stops and restarts the server clock while the page is hidden,
  *    matching the in-game timer.
- *  - "finish" stops the clock and returns the server's own time.
+ *  - "finish" stops the clock. The page's own time counts only when it is within a
+ *    few seconds of the server's, which covers a slow request and little else.
  *  - "submit" saves a name only for a finished run, only once, and only with
- *    the server's time. Editing the page cannot change the submitted time.
+ *    the time settled at the finish. Editing the page can gain no more than that slack.
  */
+
+declare const process: { env: Record<string, string | undefined> }
 
 type Preset = 'beginner' | 'intermediate' | 'expert'
 
@@ -21,6 +24,9 @@ const NAME_MAX = 12
 const RUN_TTL = 86_400
 /** A win must be claimed within this long after the game ends. */
 const SUBMIT_WINDOW_MS = 10 * 60_000
+
+/** How far the server's time may run past the page's before the server's is used. */
+const SLACK_SECONDS = 3
 
 type Run = {
   preset: Preset
@@ -85,6 +91,13 @@ async function saveRun(id: string, run: Run): Promise<void> {
 function elapsedSeconds(run: Run, now: number): number {
   const end = run.pausedAt ?? now
   return Math.max(1, Math.min(MAX_SECONDS, Math.floor((end - run.startedAt - run.pausedMs) / 1000)))
+}
+
+/** A finish that travels slowly should not cost the player the seconds it took. */
+function settledSeconds(measured: number, claimed: unknown): number {
+  if (typeof claimed !== 'number' || !Number.isInteger(claimed)) return measured
+  if (claimed > MAX_SECONDS || measured - claimed > SLACK_SECONDS) return measured
+  return Math.max(1, claimed)
 }
 
 async function top(preset: Preset): Promise<Entry[]> {
@@ -174,7 +187,7 @@ export default async function handler(req: Req, res: Res) {
     if (body.action === 'finish') {
       if (run.undone) return res.status(200).json({ seconds: null, qualifies: false })
       if (run.finishedAt == null) {
-        run.seconds = elapsedSeconds(run, now)
+        run.seconds = settledSeconds(elapsedSeconds(run, now), body.seconds)
         run.finishedAt = now
         await saveRun(id, run)
       }

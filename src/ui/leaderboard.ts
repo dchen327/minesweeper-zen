@@ -5,18 +5,20 @@ export type LeaderEntry = { id: string; name: string; seconds: number }
 export const NAME_MAX = 12
 
 async function read(response: Response) {
-  const body = (await response.json()) as { error?: string }
-  if (!response.ok) throw new Error('Leaderboard unavailable')
+  const body = (await response.json().catch(() => ({}))) as { error?: string }
+  // A 400 says what is wrong with this score. Anything else is the server's own trouble.
+  if (!response.ok) throw new Error((response.status === 400 && body.error) || 'Leaderboard unavailable')
   return body
 }
 
-async function post(body: Record<string, unknown>) {
+async function post(body: Record<string, unknown>, timeoutMs?: number) {
   return read(
     await fetch('/api/leaderboard', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       keepalive: true,
+      signal: timeoutMs == null ? undefined : AbortSignal.timeout(timeoutMs),
     }),
   )
 }
@@ -103,8 +105,90 @@ export function resumeRun(run: string): void {
   void post({ action: 'resume', run }).catch(() => {})
 }
 
-export async function finishRun(run: string): Promise<{ seconds: number; qualifies: boolean }> {
-  return (await post({ action: 'finish', run })) as { seconds: number; qualifies: boolean }
+export async function finishRun(run: string, seconds: number): Promise<{ seconds: number; qualifies: boolean }> {
+  return (await post({ action: 'finish', run, seconds }, 8_000)) as { seconds: number; qualifies: boolean }
+}
+
+/** The server answered, and the time is not in the top 10. */
+export class NotTopError extends Error {}
+
+/** A win the server accepted, with the time that will go on the board. */
+export type ConfirmedWin = { run: string; seconds: number }
+
+/**
+ * Stops the server clock and resolves once the time is confirmed as a
+ * top 10. Retrying is safe, since the server keeps the first finish it receives.
+ */
+export async function confirmWin(run: string, seconds: number): Promise<ConfirmedWin> {
+  let lastError: unknown
+  for (const wait of [0, 600, 1500, 3000]) {
+    if (wait) await sleep(wait)
+    try {
+      const result = await finishRun(run, seconds)
+      if (result.qualifies) return { run, seconds: result.seconds }
+    } catch (error) {
+      lastError = error
+      continue
+    }
+    throw new NotTopError('Not a top 10 time')
+  }
+  throw lastError
+}
+
+/** Whether a time would make the last board this device saw. */
+export function looksTop(entries: LeaderEntry[] | undefined, seconds: number): boolean {
+  return entries != null && (entries.length < 10 || seconds < entries[entries.length - 1]!.seconds)
+}
+
+/** The server-timed run of the game in progress, stored so a reload keeps the game ranked. */
+export type OpenRun = { run: string | null; undone: boolean }
+
+const RUN_KEY = 'minesweeper-zen.run'
+
+export function saveOpenRun(open: OpenRun | null): void {
+  try {
+    if (open) localStorage.setItem(RUN_KEY, JSON.stringify(open))
+    else localStorage.removeItem(RUN_KEY)
+  } catch {
+    // The run still works until the page is closed.
+  }
+}
+
+export function loadOpenRun(): OpenRun | null {
+  try {
+    const open = JSON.parse(localStorage.getItem(RUN_KEY) ?? 'null') as OpenRun | null
+    if (!open) return null
+    return { run: typeof open.run === 'string' ? open.run : null, undone: open.undone === true }
+  } catch {
+    return null
+  }
+}
+
+/** A win waiting for a name. It is stored so a page reload does not lose it. */
+export type Claim = { run: string; preset: PresetName; seconds: number; at: number }
+
+const CLAIM_KEY = 'minesweeper-zen.claim'
+/** The server takes a name for this long after the win. */
+const CLAIM_MS = 10 * 60_000
+
+export function saveClaim(claim: Claim | null): void {
+  try {
+    if (claim) localStorage.setItem(CLAIM_KEY, JSON.stringify(claim))
+    else localStorage.removeItem(CLAIM_KEY)
+  } catch {
+    // The claim still works until the page is closed.
+  }
+}
+
+export function loadClaim(now = Date.now()): Claim | null {
+  try {
+    const claim = JSON.parse(localStorage.getItem(CLAIM_KEY) ?? 'null') as Claim | null
+    if (!claim || typeof claim.run !== 'string' || typeof claim.seconds !== 'number') return null
+    if (!['beginner', 'intermediate', 'expert'].includes(claim.preset)) return null
+    return now - claim.at < CLAIM_MS ? claim : null
+  } catch {
+    return null
+  }
 }
 
 export async function submitScore(run: string, name: string): Promise<{ entries: LeaderEntry[]; placed: boolean; id?: string }> {

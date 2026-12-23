@@ -5,3 +5,4 @@ dist
 .vercel
 .vite
 .env*.local
+.env*
