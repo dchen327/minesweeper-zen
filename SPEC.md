@@ -156,7 +156,7 @@ This usually finds a solvable board within a few tries. We will build it only if
   - Classic number colors: 1 blue, 2 green, 3 red, 4 navy, 5 maroon, 6 teal, 7 black, 8 gray.
   - Pixel-crisp mine and flag icons as inline SVG.
 - Zoom: phones pinch. Desktops pinch a trackpad, hold Ctrl and scroll, or use − / + in settings, shown as a percentage of the 28 px cell (16–112 px). On desktop the header shrinks with a small board but never grows past its normal size, and zoom stops where the whole game fills the window. Fit, on desktop only, keeps it at that size as the window and the level change, until the player zooms by hand. On phones a board larger than the screen scrolls inside the panel.
-- Themes: Light or Dark mode, each with five themes, and the choice for each mode is remembered. Opened cells are always darker than unopened ones.
+- Themes: Light mode with six themes or Dark mode with five, and the choice for each mode is remembered. Opened cells are always darker than unopened ones.
 - Pressing the face during a game asks before starting a new one. F2 does not ask.
 
 ## 7. Rendering

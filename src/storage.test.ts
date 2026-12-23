@@ -15,8 +15,9 @@ describe('zoom percent', () => {
 
 describe('readTheme', () => {
   it('keeps a valid choice for each mode and replaces unknown ones', () => {
-    expect(readTheme({ mode: 'dark', light: 'sage', dark: 'warm' })).toEqual({ mode: 'dark', light: 'sage', dark: 'warm' })
+    expect(readTheme({ mode: 'dark', light: 'stone', dark: 'warm' })).toEqual({ mode: 'dark', light: 'stone', dark: 'warm' })
     expect(readTheme({ mode: 'dark', light: 'warm', dark: 'toString' })).toEqual({ ...DEFAULT_THEME, mode: 'dark' })
+    expect(readTheme({ mode: 'light', light: 'gray', dark: 'warm' }).light).toBe('soft')
     expect(readTheme('dark')).toEqual(DEFAULT_THEME)
     expect(readTheme(undefined)).toEqual(DEFAULT_THEME)
   })

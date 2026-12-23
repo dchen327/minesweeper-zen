@@ -36,28 +36,31 @@
   --scheme: light;
 }
 
-/* The softer light themes share gentle numbers and a dimmer display. */
-[data-theme='gray'],
-[data-theme='paper'],
-[data-theme='slate'],
-[data-theme='sage'] {
-  --n1: #1f3fae;
-  --n2: #1c6127;
-  --n3: #b02323;
-  --n4: #262a72;
-  --n5: #6e2622;
-  --n6: #115c5c;
-  --n7: #1b1d20;
-  --n8: #4a4f54;
-  --ink-soft: #3a3f44;
-  --ink-soft2: #555b61;
-  --input: #fff;
-  --hint: #f3dc85;
-  --hint-edge: #c48f12;
+/* Neutral to warm, with no blue in the gray, dim edges, and numbers no darker than they need to be. */
+[data-theme='soft'],
+[data-theme='stone'],
+[data-theme='clay'],
+[data-theme='mushroom'],
+[data-theme='dusk'] {
+  --n1: #2f50c4;
+  --n2: #2a7034;
+  --n3: #bd2f2f;
+  --n4: #41459a;
+  --n5: #87422f;
+  --n6: #1d6d6d;
+  --n7: #3b3937;
+  --n8: #67635f;
+  --ink: #2a2826;
+  --ink-soft: #35322f;
+  --ink-soft2: #3f3c38;
+  --icon: #33312e;
+  --input: #eeece8;
+  --hint: #ecd68a;
+  --hint-edge: #b98a1c;
   --boom: #e85b55;
   --flag: #cf3535;
-  --good: #23683c;
-  --bad: #93292a;
+  --good: #1b5230;
+  --bad: #7d1f20;
   --led-back: #2a0f10;
   --led-off: #451a1b;
   --led-on: #f2554f;
@@ -67,62 +70,92 @@
   --scheme: light;
 }
 
-[data-theme='gray'] {
-  --page: #878b8f;
-  --panel: #c6c9cc;
-  --bevel-light: #eceeef;
-  --bevel-dark: #8f9499;
-  --bevel-darker: #53575b;
-  --bevel-mid: #a0a5aa;
-  --cell-face: #cdd0d3;
-  --cell-open: #b6babe;
-  --ink: #1f2225;
-  --icon: #26292c;
-  --btn-down: #b0b4b8;
+[data-theme='mushroom'],
+[data-theme='dusk'] {
+  --n1: #2f50c4;
+  --n2: #2a7034;
+  --n3: #bd2f2f;
+  --n4: #41459a;
+  --n5: #87422f;
+  --n6: #1d6d6d;
+  --n7: #3b3937;
+  --n8: #67635f;
+  --hint: #ecd68a;
+  --hint-edge: #b98a1c;
+  --ink: #2a2826;
+  --icon: #33312e;
 }
 
-[data-theme='paper'] {
-  --page: #978f80;
-  --panel: #d3cbba;
-  --bevel-light: #f1ece1;
-  --bevel-dark: #a0967f;
-  --bevel-darker: #5f5747;
-  --bevel-mid: #b0a68f;
-  --cell-face: #dad3c4;
-  --cell-open: #c4bba7;
-  --hint: #f5da78;
-  --hint-edge: #bf8a10;
-  --ink: #2a261e;
-  --icon: #332e25;
-  --btn-down: #bcb39f;
+[data-theme='mushroom'],
+[data-theme='dusk'] {
+  --n1: #2844b0;
+  --n2: #235f2c;
+  --n3: #a52626;
+  --n4: #34387f;
+  --n5: #73341f;
+  --n6: #165c5c;
+  --n7: #2e2c2a;
+  --n8: #4f4b47;
 }
 
-[data-theme='slate'] {
-  --page: #76828f;
-  --panel: #c3ccd6;
-  --bevel-light: #e9eef3;
-  --bevel-dark: #8794a2;
-  --bevel-darker: #4a5561;
-  --bevel-mid: #98a6b4;
-  --cell-face: #cbd4dd;
-  --cell-open: #afbbc8;
-  --ink: #1c232a;
-  --icon: #232b33;
-  --btn-down: #a9b5c1;
+[data-theme='soft'] {
+  --page: #868686;
+  --panel: #bcbcbc;
+  --bevel-light: #dadada;
+  --bevel-dark: #8a8a8a;
+  --bevel-darker: #505050;
+  --bevel-mid: #a0a0a0;
+  --cell-face: #bfbfbf;
+  --cell-open: #b0b0b0;
+  --btn-down: #adadad;
 }
 
-[data-theme='sage'] {
-  --page: #7f8c7c;
-  --panel: #c5cfc1;
-  --bevel-light: #eaf0e7;
-  --bevel-dark: #8a9886;
-  --bevel-darker: #4d584a;
-  --bevel-mid: #9aa896;
-  --cell-face: #ccd6c8;
-  --cell-open: #b1beac;
-  --ink: #1f261d;
-  --icon: #262e24;
-  --btn-down: #abb8a6;
+[data-theme='stone'] {
+  --page: #85827d;
+  --panel: #bcb9b4;
+  --bevel-light: #d8d5d0;
+  --bevel-dark: #8b8883;
+  --bevel-darker: #53504c;
+  --bevel-mid: #a09d98;
+  --cell-face: #bfbcb7;
+  --cell-open: #b0ada7;
+  --btn-down: #adaaa5;
+}
+
+[data-theme='clay'] {
+  --page: #887b73;
+  --panel: #c0b3ab;
+  --bevel-light: #d9cdc6;
+  --bevel-dark: #91847c;
+  --bevel-darker: #574b45;
+  --bevel-mid: #a5988f;
+  --cell-face: #c3b6ae;
+  --cell-open: #b3a59c;
+  --btn-down: #b0a39b;
+}
+
+[data-theme='mushroom'] {
+  --page: #77726c;
+  --panel: #b0aaa3;
+  --bevel-light: #c9c3bc;
+  --bevel-dark: #827c75;
+  --bevel-darker: #4b4641;
+  --bevel-mid: #96908a;
+  --cell-face: #b3ada6;
+  --cell-open: #a49d96;
+  --btn-down: #a19b94;
+}
+
+[data-theme='dusk'] {
+  --page: #696763;
+  --panel: #a5a39e;
+  --bevel-light: #bdbbb6;
+  --bevel-dark: #787671;
+  --bevel-darker: #44423f;
+  --bevel-mid: #8c8a85;
+  --cell-face: #a8a6a1;
+  --cell-open: #999791;
+  --btn-down: #969490;
 }
 
 /* The dark themes share light numbers that stop short of neon. */
@@ -671,7 +704,14 @@ button { -webkit-tap-highlight-color: transparent; }
   gap: 6px;
 }
 
-.themes .settings-choices { grid-auto-columns: minmax(0, 1fr); }
+.themes .settings-choices {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  row-gap: 10px;
+}
+
+/* Six themes sit better as two rows of three. */
+.themes .settings-choices:has(> :nth-child(6)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 .settings-choices .btn { padding: 6px 8px; }
 
