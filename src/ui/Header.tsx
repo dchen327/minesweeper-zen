@@ -16,6 +16,7 @@ type Props = {
   onToggleSettings: () => void
   canHint: boolean
   onHint: () => void
+  hintMines: boolean
   training: boolean
 }
 
@@ -31,12 +32,13 @@ export function Header({
   onToggleSettings,
   canHint,
   onHint,
+  hintMines,
   training,
 }: Props) {
   return (
     <div className="header well">
       <div className={`header-side${training ? '' : ' balanced'}`}>
-        <Counter value={minesLeft} label="Mines left" />
+        <Counter value={minesLeft} label="Mines left" highlighted={hintMines} />
         {/* Invisible copy of the timer keeps both sides the same width, so the face stays centered past 999. */}
         {!training && (
           <div className="header-balance" aria-hidden>

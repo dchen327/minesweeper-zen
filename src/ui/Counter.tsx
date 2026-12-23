@@ -32,10 +32,10 @@ function Digit({ char }: { char: string }) {
   )
 }
 
-export function Counter({ value, label, max }: { value: number; label: string; max?: number }) {
+export function Counter({ value, label, max, highlighted }: { value: number; label: string; max?: number; highlighted?: boolean }) {
   const shown = formatCounter(value, max)
   return (
-    <div className="counter" role="img" aria-label={`${label}: ${value}`}>
+    <div className={highlighted ? 'counter pattern' : 'counter'} role="img" aria-label={`${label}: ${value}${highlighted ? ', highlighted' : ''}`}>
       {[...shown].map((char, index) => <Digit key={index} char={char} />)}
     </div>
   )

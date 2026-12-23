@@ -763,23 +763,148 @@ function stepsFrom(board: Board, revealed: Uint8Array, knownMine: Uint8Array, ta
   return null
 }
 
+type Clue = Constraint & { at: number }
+
+/** Search limit per proof. Past it, a claim counts as unproven. */
+const PROOF_NODES = 20_000
+
+/** Proof attempts per hint, so an odd position can't freeze the page. */
+const PROOF_TRIES = 6_000
+
+export interface Hint {
+  /** Opened numbers to look at. */
+  numbers: number[]
+  /** True when the deduction also needs the mines left. */
+  mineCount: boolean
+}
+
 /**
- * One cell that is safe to open next. Mines the player
- * has not flagged are worked out silently, so the hint never points at a mine.
+ * The fewest opened numbers that together prove one hidden cell safe. The cell
+ * itself is left for the player to find. Unflagged mines are never assumed, so
+ * the numbers that prove them are included. The exception is a deduction that
+ * needs the mines left: there, mines the numbers already give away are taken as
+ * counted, otherwise it would point at numbers all over the board.
  */
-export function safeHint(board: Board): number[] {
+export function findHint(board: Board): Hint {
   const n = board.mines.length
   const table = neighborTable(board.width, board.height)
-  const knownMine = new Uint8Array(n)
-  for (let i = 0; i < n; i++) if (board.flagged[i] && board.mines[i]) knownMine[i] = 1
-  for (let guard = 0; guard < n; guard++) {
-    const step = nextStep(board, board.revealed, knownMine, table)
-    if (step === 'inconsistent' || step == null) return []
-    if (step.safe.length > 0) return [Math.min(...step.safe)]
-    if (step.mine.length === 0) return []
-    for (const mine of step.mine) knownMine[mine] = 1
+  const known = Uint8Array.from(board.flagged, (flag, i) => (flag && board.mines[i] ? 1 : 0))
+
+  const readClues = () => {
+    const clues: Clue[] = []
+    for (let at = 0; at < n; at++) {
+      if (!board.revealed[at]) continue
+      const cells = table[at]!.filter((next) => !board.revealed[next] && !known[next])
+      if (cells.length === 0) continue
+      clues.push({ at, cells, k: board.counts[at]! - table[at]!.filter((next) => known[next]).length })
+    }
+    return clues
   }
-  return []
+
+  const clues = readClues()
+  const edge = [...new Set(clues.flatMap((clue) => clue.cells))]
+  const local = smallestProof(clues, edge.filter((cell) => !board.mines[cell]), board.mines)
+  if (local) return { numbers: local.map((clue) => clue.at), mineCount: false }
+
+  for (const cell of edge) {
+    if (board.mines[cell] && findLayout(clues, cell, false, board.mines) === null) known[cell] = 1
+  }
+  const hidden = [...known.keys()].filter((cell) => !board.revealed[cell] && !known[cell])
+  const total = { cells: hidden, k: hidden.filter((cell) => board.mines[cell]).length }
+  const counted = smallestProof(readClues(), hidden.filter((cell) => !board.mines[cell]), board.mines, total)
+  return counted ? { numbers: counted.map((clue) => clue.at), mineCount: true } : { numbers: [], mineCount: false }
+}
+
+/**
+ * The fewest clues that prove any one of `targets` safe. A layout with a mine on
+ * the target that fits the clues so far must break some other clue, and any proof
+ * has to include one of the broken ones, so only those are worth adding.
+ */
+function smallestProof(clues: Clue[], targets: number[], mines: Uint8Array, total?: Constraint): Clue[] | null {
+  const provable = targets.filter((target) => findLayout(clues, target, true, mines, total) === null)
+  if (provable.length === 0) return null
+  const reach = (used: Clue[]) => new Set(used.flatMap((clue) => clue.cells)).size
+
+  let tries = 0
+  let open = provable.map((target) => ({ target, used: [] as Clue[] }))
+  while (open.length > 0 && tries < PROOF_TRIES) {
+    let best: Clue[] | null = null
+    const larger = new Map<string, { target: number; used: Clue[] }>()
+    for (const { target, used } of open) {
+      if (++tries > PROOF_TRIES) break
+      const layout = findLayout(used, target, true, mines, total)
+      if (layout === null) {
+        if (!best || reach(used) < reach(best)) best = used
+        continue
+      }
+      if (best || layout === 'unknown') continue
+      const isMine = (cell: number) => layout.get(cell) ?? mines[cell] === 1
+      for (const clue of clues) {
+        if (clue.cells.filter(isMine).length === clue.k) continue
+        const grown = [...used, clue].sort((x, y) => x.at - y.at)
+        larger.set(`${target}:${grown.map(({ at }) => at).join()}`, { target, used: grown })
+      }
+    }
+    if (best) return best
+    open = [...larger.values()]
+  }
+
+  // Too long to search in full: start from every clue and drop what the proof can do without.
+  let best: Clue[] | null = null
+  for (const target of provable) {
+    let used = clues
+    for (const clue of clues) {
+      const without = used.filter((other) => other !== clue)
+      if (findLayout(without, target, true, mines, total) === null) used = without
+    }
+    if (!best || used.length < best.length) best = used
+  }
+  return best
+}
+
+/**
+ * A mine layout that fits the clues with `target` set to `value`, or null when
+ * there is none. Cells it leaves out keep their real value, and it stays close
+ * to the real layout so few other clues break.
+ */
+function findLayout(
+  clues: Constraint[],
+  target: number,
+  value: boolean,
+  mines: Uint8Array,
+  total?: Constraint,
+): Map<number, boolean> | null | 'unknown' {
+  const all = total ? [...clues, total] : clues
+  let nodes = 0
+
+  const fill = (layout: Map<number, boolean>): Map<number, boolean> | null | 'unknown' => {
+    if (++nodes > PROOF_NODES) return 'unknown'
+    for (let changed = true; changed; ) {
+      changed = false
+      for (const { cells, k } of all) {
+        const free = cells.filter((cell) => !layout.has(cell))
+        const need = k - cells.filter((cell) => layout.get(cell)).length
+        if (need < 0 || need > free.length) return null
+        if (free.length === 0 || (need !== 0 && need !== free.length)) continue
+        for (const cell of free) layout.set(cell, need !== 0)
+        changed = true
+      }
+    }
+    for (const { cells } of clues) {
+      const cell = cells.find((next) => !layout.has(next))
+      if (cell == null) continue
+      const real = mines[cell] === 1
+      return fill(new Map(layout).set(cell, real)) ?? fill(new Map(layout).set(cell, !real))
+    }
+    if (total) {
+      let need = total.k - total.cells.filter((cell) => layout.get(cell)).length
+      const free = total.cells.filter((cell) => !layout.has(cell)).sort((x, y) => mines[y]! - mines[x]!)
+      for (const cell of free) layout.set(cell, need-- > 0)
+    }
+    return layout
+  }
+
+  return fill(new Map([[target, value]]))
 }
 
 function countIsPossible(count: number, others: Uint8Array, remaining: number, interior: number): boolean {

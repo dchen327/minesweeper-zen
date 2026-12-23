@@ -354,6 +354,8 @@ button { -webkit-tap-highlight-color: transparent; }
   z-index: 1;
 }
 
+.counter.pattern { box-shadow: 0 0 0 3px #ffd21f; }
+
 .mark { color: #1a1a1a; }
 
 .n1 { color: var(--n1); }

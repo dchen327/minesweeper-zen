@@ -4,7 +4,7 @@ import { generate, type GenerateRequest, type GenerateResult } from '../engine/g
 import type { TrainingRequest, TrainingResult } from '../engine/generator.worker'
 import { dealTraining as findTrainingDeal, type TrainingSize } from '../engine/training'
 import { spaceAction, touchAction } from '../engine/input'
-import { safeHint } from '../engine/solver'
+import { findHint, type Hint } from '../engine/solver'
 import { placeMines } from '../engine/placement'
 import { mulberry32, randomSeed } from '../engine/rng'
 import { configFromPreset, type PresetName } from '../presets'
@@ -111,7 +111,8 @@ export function Game() {
   const [surprised, setSurprised] = useState(false)
   const [pressed, setPressed] = useState<ReadonlySet<number>>(() => new Set())
   const [showWait, setShowWait] = useState(false)
-  const [pattern, setPattern] = useState<ReadonlySet<number>>(() => new Set())
+  const [hint, setHint] = useState<Hint | null>(null)
+  const pattern = useMemo(() => new Set(hint?.numbers), [hint])
 
   const stateRef = useRef(state)
   stateRef.current = state
@@ -177,7 +178,7 @@ export function Game() {
   }, [state])
 
   useEffect(() => {
-    setPattern(new Set())
+    setHint(null)
   }, [board])
 
   useEffect(() => {
@@ -592,10 +593,10 @@ export function Game() {
     runGenerate(token, index, 0)
   }
 
-  function showPattern() {
+  function showHint() {
     const current = stateRef.current
     if (current.phase !== 'playing' || !current.board) return
-    setPattern(new Set(safeHint(current.board)))
+    setHint(findHint(current.board))
   }
 
   function doReveal(index: number) {
@@ -1113,7 +1114,8 @@ export function Game() {
           onFacePress={setFaceDown}
           onToggleSettings={() => setSettingsOpen((open) => !open)}
           canHint={phase === 'playing' && board != null}
-          onHint={showPattern}
+          onHint={showHint}
+          hintMines={hint?.mineCount ?? false}
           training={training}
         />
         {settingsOpen && (
