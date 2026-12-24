@@ -194,8 +194,13 @@ export function Game() {
     const run = runRef.current
     runRef.current = null
     saveOpenRun(null)
-    if (undoneRef.current) setUnranked('Not ranked: the board was shown')
-    else if (!run) setUnranked('Not ranked: the page was reloaded mid-game')
+    // Every mine had been seen, so the time says nothing and is kept nowhere.
+    if (undoneRef.current) {
+      beforeWin.current = null
+      setUnranked('Time not saved: the board was shown')
+      return
+    }
+    if (!run) setUnranked('Not ranked: the page was reloaded mid-game')
     else void offerTopScore(run, preset, seconds)
     beforeWin.current = { best: bestRef.current, scores: saveRef.current.scores }
     recordWin(preset, seconds)
