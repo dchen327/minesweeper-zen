@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createBoard, neighborTable, revealCell, type Board } from './board'
 import { generate } from './generator'
-import { findHint } from './solver'
+import { findHint } from './hint'
 
 function open(width: number, height: number, mines: number[], revealed: number[], flagged: number[] = []) {
   const bits = new Uint8Array(width * height)

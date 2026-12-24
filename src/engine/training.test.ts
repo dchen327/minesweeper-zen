@@ -84,6 +84,19 @@ describe('training deals', () => {
     }, 10_000)
   }
 
+  it('deals the same boards as the first, slower solver did', () => {
+    const hash = (deal: TrainingDeal) => {
+      let sum = 0
+      for (const list of [deal.mines, deal.revealed, deal.flagged]) {
+        for (const value of list) sum = (Math.imul(sum, 31) + value + 1) >>> 0
+      }
+      return sum
+    }
+    const dealt = (size: TrainingSize) => [3, 8, 21].map((seed) => hash(dealTraining(seed, 20_000, size)!))
+    expect(dealt('intermediate')).toEqual([361297588, 2774385922, 646564227])
+    expect(dealt('expert')).toEqual([2471698455, 2297558098, 2216842201])
+  }, 60_000)
+
   it('ends when the rest of the board is open', () => {
     const deal = dealTraining(11, 800, 'intermediate')
     expect(deal).not.toBeNull()

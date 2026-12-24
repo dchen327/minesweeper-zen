@@ -4,7 +4,7 @@ import { generate, type GenerateRequest, type GenerateResult } from '../engine/g
 import type { TrainingRequest, TrainingResult } from '../engine/generator.worker'
 import { dealTraining as findTrainingDeal, type TrainingSize } from '../engine/training'
 import { spaceAction, touchAction } from '../engine/input'
-import { findHint, type Hint } from '../engine/solver'
+import { findHint, type Hint } from '../engine/hint'
 import { placeMines } from '../engine/placement'
 import { mulberry32, randomSeed } from '../engine/rng'
 import { configFromPreset, type PresetName } from '../presets'
@@ -45,6 +45,8 @@ const LONG_PRESS_MS = 450
 const TOUCH_SLOP = 12
 const TRAINING_BUDGET_MS = 1500
 const GENERATE_BUDGET_MS = 1500
+/** A board is nearly always found well within this, before a worker could even load. */
+const QUICK_BUDGET_MS = 100
 const GENERATE_WORKERS = 4
 /** Training deals race this many searches, and the first one found wins. */
 const TRAINING_WORKERS = 4
@@ -793,7 +795,8 @@ export function Game() {
   }
 
   /**
-   * Several workers search with different seeds and the first board found wins.
+   * The page looks for a board itself first. If that takes too long, several
+   * workers search with different seeds and the first board found wins.
    * A worker that cannot load or stalls hands its search to this thread, so the
    * game never waits on a worker forever.
    */
@@ -808,6 +811,15 @@ export function Game() {
       seed: randomSeed(),
       budgetMs,
     })
+    const begin = (mines: Uint8Array) => {
+      dispatch({ type: 'generated', mines, now: Date.now() })
+      beginRun()
+    }
+    const quick = generate(request(QUICK_BUDGET_MS))
+    if (quick.ok) {
+      begin(quick.mines)
+      return
+    }
     let pending = GENERATE_WORKERS
     let settled = false
     const accept = (result: GenerateResult) => {
@@ -815,8 +827,7 @@ export function Game() {
       if (result.ok) {
         settled = true
         stopWorkers()
-        dispatch({ type: 'generated', mines: result.mines, now: Date.now() })
-        beginRun()
+        begin(result.mines)
         return
       }
       pending -= 1
@@ -830,9 +841,6 @@ export function Game() {
         accept(generate(request(FALLBACK_BUDGET_MS))),
       ),
     )
-    // The page also searches while the workers spin up, so the first click is
-    // answered even before a worker loads.
-    accept(generate(request(FALLBACK_BUDGET_MS)))
   }
 
   function doFirstClick(index: number) {

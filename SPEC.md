@@ -34,6 +34,7 @@ src/
     board.ts       # types, neighbors, reveal/flood-fill, chord, win/loss
     placement.ts   # mine placement and density cap
     solver.ts      # logical solver (no guessing)
+    hint.ts        # fewest numbers that prove a cell safe
     generator.ts   # no-guess board generation
     generator.worker.ts
     input.ts       # Space key and touch mapping
@@ -139,7 +140,7 @@ This usually finds a solvable board within a few tries. We will build it only if
 
 ### 5.6 Performance budget
 
-- Generation runs in a Web Worker and shows a subtle "arranging…" state on the board.
+- The page looks for a board itself for up to 100 ms, which is nearly always enough. After that generation runs in Web Workers and shows a subtle "arranging…" state on the board.
 - Target: under 200 ms at p95 for Expert, under 1 s for the densest allowed custom board.
 - Hard limit of 3 s. If no board is found in that time, retry with a fresh seed. If that also fails, show "couldn't find a no-guess board — lower density?" and offer to start a normal game.
 

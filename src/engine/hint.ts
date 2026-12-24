@@ -1,0 +1,306 @@
+import { neighborTable, type Board } from './board'
+
+/** An opened number, with the hidden cells around it and how many are mines. */
+type Clue = {
+  at: number
+  /** Place in the list of clues, for keeping the search in a fixed order. */
+  order: number
+  cells: number[]
+  k: number
+}
+
+/** Search limit per proof. Past it, a claim counts as unproven. */
+const PROOF_NODES = 20_000
+
+/** Proof attempts per hint, so an odd position can't freeze the page. */
+const PROOF_TRIES = 6_000
+
+export interface Hint {
+  /** Opened numbers to look at. */
+  numbers: number[]
+  /** True when the deduction also needs the mines left. */
+  mineCount: boolean
+}
+
+/**
+ * The fewest opened numbers that together prove one hidden cell safe. The cell
+ * itself is left for the player to find. Unflagged mines are never assumed, so
+ * the numbers that prove them are included. The exception is a deduction that
+ * needs the mines left: there, mines the numbers already give away are taken as
+ * counted, otherwise it would point at numbers all over the board.
+ */
+export function findHint(board: Board): Hint {
+  const n = board.mines.length
+  const table = neighborTable(board.width, board.height)
+  const known = Uint8Array.from(board.flagged, (flag, i) => (flag && board.mines[i] ? 1 : 0))
+
+  const readClues = () => {
+    const clues: Clue[] = []
+    for (let at = 0; at < n; at++) {
+      if (!board.revealed[at]) continue
+      const cells: number[] = []
+      let k = board.counts[at]!
+      for (const next of table[at]!) {
+        if (known[next]) k--
+        else if (!board.revealed[next]) cells.push(next)
+      }
+      if (cells.length > 0) clues.push({ at, order: clues.length, cells, k })
+    }
+    return clues
+  }
+
+  const clues = readClues()
+  const edge = [...new Set(clues.flatMap((clue) => clue.cells))]
+  const search = new LayoutSearch(clues, board.mines)
+  const local = smallestProof(clues, edge.filter((cell) => !board.mines[cell]), search)
+  if (local) return { numbers: local.map((clue) => clue.at), mineCount: false }
+
+  for (const cell of edge) {
+    if (board.mines[cell] && search.find(clues, cell, false) === 'none') known[cell] = 1
+  }
+  const hidden: number[] = []
+  for (let cell = 0; cell < n; cell++) if (!board.revealed[cell] && !known[cell]) hidden.push(cell)
+  const left = readClues()
+  const counted = smallestProof(left, hidden.filter((cell) => !board.mines[cell]), new LayoutSearch(left, board.mines, hidden))
+  return counted ? { numbers: counted.map((clue) => clue.at), mineCount: true } : { numbers: [], mineCount: false }
+}
+
+/**
+ * The fewest clues that prove any one of `targets` safe. A layout with a mine on
+ * the target that fits the clues so far must break some other clue, and any proof
+ * has to include one of the broken ones, so only those are worth adding.
+ */
+function smallestProof(clues: Clue[], targets: number[], search: LayoutSearch): Clue[] | null {
+  const provable = targets.filter((target) => search.find(clues, target, true) === 'none')
+  if (provable.length === 0) return null
+  const reach = (used: Clue[]) => new Set(used.flatMap((clue) => clue.cells)).size
+
+  let tries = 0
+  let open = provable.map((target) => ({ target, used: [] as Clue[] }))
+  while (open.length > 0 && tries < PROOF_TRIES) {
+    let best: Clue[] | null = null
+    const larger = new Map<string, { target: number; used: Clue[] }>()
+    for (const { target, used } of open) {
+      if (++tries > PROOF_TRIES) break
+      const layout = search.find(used, target, true)
+      if (layout === 'none') {
+        if (!best || reach(used) < reach(best)) best = used
+        continue
+      }
+      if (best || layout === 'unknown') continue
+      for (const clue of search.broken()) {
+        const grown = [...used, clue].sort((x, y) => x.order - y.order)
+        larger.set(`${target}:${grown.map(({ at }) => at).join()}`, { target, used: grown })
+      }
+    }
+    if (best) return best
+    open = [...larger.values()]
+  }
+
+  // Too long to search in full: start from every clue and drop what the proof can do without.
+  let best: Clue[] | null = null
+  for (const target of provable) {
+    let used = clues
+    for (const clue of clues) {
+      const without = used.filter((other) => other !== clue)
+      if (search.find(without, target, true) === 'none') used = without
+    }
+    if (!best || used.length < best.length) best = used
+  }
+  return best
+}
+
+const UNSET = 2
+
+/**
+ * Looks for a mine layout that fits some of the clues with one cell set. Cells it
+ * leaves out keep their real value, and it stays close to the real layout so few
+ * other clues break. Only clues tied to that cell are looked at, since the real
+ * layout always fits the rest. With `counted`, the mines among those cells must
+ * also come out right, which ties everything together.
+ */
+class LayoutSearch {
+  private readonly mines: Uint8Array
+  private readonly counted: number[] | null
+  private readonly around: Clue[][] = []
+  /** 1 for a mine, 0 for safe, UNSET for cells not decided. */
+  private readonly value: Uint8Array
+  private readonly set: number[] = []
+  private readonly inUse: Uint8Array
+  /** Mines still to place and cells still to decide, for each clue in use. */
+  private readonly need: Int32Array
+  private readonly free: Int32Array
+  /** How far a found layout is off each clue. Zero between uses. */
+  private readonly extra: Int32Array
+  private countedMines = 0
+  private countedNeed = 0
+  private countedFree = 0
+  private readonly isCounted: Uint8Array
+  private active: Clue[] = []
+  private nodes = 0
+
+  constructor(clues: Clue[], mines: Uint8Array, counted: number[] | null = null) {
+    this.mines = mines
+    this.counted = counted
+    this.value = new Uint8Array(mines.length).fill(UNSET)
+    this.isCounted = new Uint8Array(mines.length)
+    for (const cell of counted ?? []) {
+      this.isCounted[cell] = 1
+      this.countedMines += mines[cell]!
+    }
+    for (let cell = 0; cell < mines.length; cell++) this.around.push([])
+    for (const clue of clues) for (const cell of clue.cells) this.around[cell]!.push(clue)
+    this.inUse = new Uint8Array(clues.length)
+    this.need = new Int32Array(clues.length)
+    this.extra = new Int32Array(clues.length)
+    this.free = new Int32Array(clues.length)
+  }
+
+  find(used: Clue[], target: number, mine: boolean): 'found' | 'none' | 'unknown' {
+    this.undo(0)
+    for (const clue of this.active) this.inUse[clue.order] = 0
+    this.nodes = 0
+    this.active = this.counted ? used : this.tiedTo(used, target)
+    for (const clue of this.active) {
+      this.inUse[clue.order] = 1
+      this.need[clue.order] = clue.k
+      this.free[clue.order] = clue.cells.length
+    }
+    if (this.counted) {
+      this.countedNeed = this.countedMines
+      this.countedFree = this.counted.length
+      if (!this.spread(0)) return 'none'
+      for (const clue of used) if (!this.settle(clue)) return 'none'
+    }
+    if (this.value[target] !== UNSET) {
+      if ((this.value[target] === 1) !== mine) return 'none'
+    } else if (!this.decide(target, mine ? 1 : 0)) return 'none'
+    return this.fill(0)
+  }
+
+  /** The clues the layout just found does not fit. */
+  broken(): Clue[] {
+    const { extra, value, mines } = this
+    const touched: Clue[] = []
+    for (const cell of this.set) {
+      const change = value[cell]! - mines[cell]!
+      if (change === 0) continue
+      for (const clue of this.around[cell]!) {
+        touched.push(clue)
+        extra[clue.order]! += change
+      }
+    }
+    const out: Clue[] = []
+    for (const clue of touched) {
+      if (extra[clue.order] === 0) continue
+      extra[clue.order] = 0
+      out.push(clue)
+    }
+    return out.sort((a, b) => a.order - b.order)
+  }
+
+  private tiedTo(used: Clue[], target: number): Clue[] {
+    for (const clue of used) this.inUse[clue.order] = 1
+    const tied: Clue[] = []
+    const visit = (cell: number) => {
+      for (const clue of this.around[cell]!) {
+        if (!this.inUse[clue.order]) continue
+        this.inUse[clue.order] = 0
+        tied.push(clue)
+      }
+    }
+    visit(target)
+    for (let at = 0; at < tied.length; at++) for (const cell of tied[at]!.cells) visit(cell)
+    for (const clue of used) this.inUse[clue.order] = 0
+    return tied.sort((a, b) => a.order - b.order)
+  }
+
+  private fill(from: number): 'found' | 'none' | 'unknown' {
+    if (++this.nodes > PROOF_NODES) return 'unknown'
+    for (let at = from; at < this.active.length; at++) {
+      const clue = this.active[at]!
+      if (this.free[clue.order] === 0) continue
+      const cell = clue.cells.find((next) => this.value[next] === UNSET)!
+      const before = this.set.length
+      const real = this.mines[cell]!
+      for (const value of [real, 1 - real]) {
+        const result = this.decide(cell, value) ? this.fill(at) : ++this.nodes > PROOF_NODES ? 'unknown' : 'none'
+        if (result !== 'none') return result
+        this.undo(before)
+      }
+      return 'none'
+    }
+    if (this.counted) {
+      // Any cells will do for the mines that are left, so real mines come first.
+      let need = this.countedNeed
+      for (const real of [1, 0]) {
+        for (const cell of this.counted) {
+          if (this.value[cell] !== UNSET || this.mines[cell] !== real) continue
+          const mine = need > 0 ? 1 : 0
+          need -= mine
+          // A cell that keeps its real value reads the same left out.
+          if (mine === real) continue
+          this.put(cell, mine)
+        }
+      }
+    }
+    return 'found'
+  }
+
+  /** Sets a cell and everything that follows from it. False when that breaks a clue. */
+  private decide(cell: number, value: number): boolean {
+    const from = this.set.length
+    this.put(cell, value)
+    return this.spread(from)
+  }
+
+  private spread(from: number): boolean {
+    for (let at = from; ; at++) {
+      if (this.counted && !this.settleCounted()) return false
+      if (at >= this.set.length) return true
+      for (const clue of this.around[this.set[at]!]!) if (this.inUse[clue.order] && !this.settle(clue)) return false
+    }
+  }
+
+  private settle({ order, cells }: Clue): boolean {
+    const need = this.need[order]!
+    const free = this.free[order]!
+    if (need < 0 || need > free) return false
+    if (free === 0 || (need !== 0 && need !== free)) return true
+    for (const cell of cells) if (this.value[cell] === UNSET) this.put(cell, need === 0 ? 0 : 1)
+    return true
+  }
+
+  private settleCounted(): boolean {
+    const { countedNeed: need, countedFree: free } = this
+    if (need < 0 || need > free) return false
+    if (free === 0 || (need !== 0 && need !== free)) return true
+    for (const cell of this.counted!) if (this.value[cell] === UNSET) this.put(cell, need === 0 ? 0 : 1)
+    return true
+  }
+
+  private put(cell: number, value: number): void {
+    this.value[cell] = value
+    this.set.push(cell)
+    this.tally(cell, value, -1)
+  }
+
+  private undo(to: number): void {
+    while (this.set.length > to) {
+      const cell = this.set.pop()!
+      this.tally(cell, this.value[cell]!, 1)
+      this.value[cell] = UNSET
+    }
+  }
+
+  private tally(cell: number, value: number, by: 1 | -1): void {
+    for (const { order } of this.around[cell]!) {
+      this.free[order]! += by
+      this.need[order]! += by * value
+    }
+    if (this.isCounted[cell]) {
+      this.countedFree += by
+      this.countedNeed += by * value
+    }
+  }
+}

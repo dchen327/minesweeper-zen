@@ -23,20 +23,23 @@ export function placeMines(
   firstClick: number,
   rng: () => number,
 ): Uint8Array {
-  const banned = new Set(openingCells(width, height, firstClick))
-  const candidates: number[] = []
   const total = width * height
-  for (let i = 0; i < total; i++) if (!banned.has(i)) candidates.push(i)
-  if (mineCount > candidates.length) {
-    throw new Error(`Cannot place ${mineCount} mines in ${candidates.length} cells`)
+  const mines = new Uint8Array(total)
+  const opening = openingCells(width, height, firstClick)
+  for (const cell of opening) mines[cell] = 1
+  const candidates = new Uint16Array(total)
+  let free = 0
+  for (let i = 0; i < total; i++) if (!mines[i]) candidates[free++] = i
+  for (const cell of opening) mines[cell] = 0
+  if (mineCount > free) {
+    throw new Error(`Cannot place ${mineCount} mines in ${free} cells`)
   }
   for (let i = 0; i < mineCount; i++) {
-    const j = i + Math.floor(rng() * (candidates.length - i))
+    const j = i + Math.floor(rng() * (free - i))
     const tmp = candidates[i]!
     candidates[i] = candidates[j]!
     candidates[j] = tmp
   }
-  const mines = new Uint8Array(total)
   for (let i = 0; i < mineCount; i++) mines[candidates[i]!] = 1
   return mines
 }

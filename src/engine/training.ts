@@ -2,7 +2,7 @@ import { createBoard } from './board'
 import { placeMines } from './placement'
 import { configFromPreset } from '../presets'
 import { mulberry32 } from './rng'
-import { solveFrom, solvePath, type SolveStep } from './solver'
+import { solveHard, solvePath, type HardStep, type SolveStep } from './solver'
 
 export type TrainingSize = 'intermediate' | 'expert'
 
@@ -73,7 +73,11 @@ export function dealTraining(seed: number, budgetMs: number, size: TrainingSize 
     const placed = placeMines(width, height, mines, first, rng)
     const board = createBoard(width, height, placed)
     if (board.counts[first] !== 0) continue
-    if (!solveFrom(board, [first]).solved) continue
+    // Hardly any board is worth dealing, so the quick look comes before listing every step.
+    const quick = solveHard(board, first)
+    if (!quick) continue
+    const may = mayFreeze(quick, width, total)
+    if (!(wantCount ? may.withCount : may.without) && (fallback || !(wantCount ? may.without : may.withCount))) continue
     const steps = solvePath(board, first)
     if (!steps) continue
 
@@ -112,7 +116,7 @@ export function dealTraining(seed: number, budgetMs: number, size: TrainingSize 
  * can only offer the second.
  */
 function bestFreeze(steps: SolveStep[], width: number, total: number) {
-  const hardCells = new Set<number>()
+  const spotsOf = new Spots(width, total)
   let easy = 0
   let count = false
   let withCount: Freeze | null = null
@@ -123,12 +127,12 @@ function bestFreeze(steps: SolveStep[], width: number, total: number) {
       easy += step.safe.length + step.mine.length
       continue
     }
-    for (const cell of step.safe) hardCells.add(cell)
-    for (const cell of step.mine) hardCells.add(cell)
+    for (const cell of step.safe) spotsOf.add(cell)
+    for (const cell of step.mine) spotsOf.add(cell)
     if (step.kind === 'count') count = true
-    const hard = hardCells.size
+    const hard = spotsOf.cells
     if (hard <= easy) continue
-    const spots = countSpots([...hardCells], width)
+    const spots = spotsOf.count
     if (count) {
       if (spots < MIN_SPOTS) continue
     } else {
@@ -146,27 +150,68 @@ function bestFreeze(steps: SolveStep[], width: number, total: number) {
   return { withCount, without }
 }
 
+/**
+ * Whether `bestFreeze` could find each kind of finish. Easy cells are counted low
+ * here, so a yes still has to be checked, but a no is certain.
+ */
+function mayFreeze(steps: HardStep[], width: number, total: number) {
+  const spots = new Spots(width, total)
+  let easy = 0
+  let count = false
+  let withCount = false
+  let without = false
+  for (let at = steps.length - 1; at >= 0; at--) {
+    const step = steps[at]!
+    easy += step.easyAfter
+    if (step.count) count = true
+    for (const cell of step.cells) spots.add(cell)
+    if (spots.cells <= easy) continue
+    if (count) withCount ||= spots.count >= MIN_SPOTS
+    else without ||= spots.count >= MIN_PATTERN_SPOTS && step.open >= total * MIN_OPEN
+  }
+  return { withCount, without }
+}
+
 type Freeze = { at: number; score: number; spots: number; hard: number; easy: number; count: boolean }
 
-function countSpots(cells: number[], width: number): number {
-  const parent = cells.map((_, i) => i)
-  const find = (i: number): number => {
-    while (parent[i] !== i) {
-      parent[i] = parent[parent[i]!]!
-      i = parent[i]!
-    }
-    return i
+/** Counts separate clusters of cells while cells are added one at a time. */
+class Spots {
+  cells = 0
+  count = 0
+  private readonly width: number
+  private readonly parent: Int32Array
+
+  constructor(width: number, total: number) {
+    this.width = width
+    this.parent = new Int32Array(total).fill(-1)
   }
-  for (let a = 0; a < cells.length; a++) {
-    const ax = cells[a]! % width
-    const ay = Math.floor(cells[a]! / width)
-    for (let b = a + 1; b < cells.length; b++) {
-      const bx = cells[b]! % width
-      const by = Math.floor(cells[b]! / width)
-      if (Math.max(Math.abs(ax - bx), Math.abs(ay - by)) <= SPOT_REACH) parent[find(a)] = find(b)
+
+  add(cell: number): void {
+    const { parent, width } = this
+    if (parent[cell] !== -1) return
+    parent[cell] = cell
+    this.cells++
+    this.count++
+    const x = cell % width
+    for (let dy = -SPOT_REACH; dy <= SPOT_REACH; dy++) {
+      for (let nx = Math.max(0, x - SPOT_REACH); nx <= Math.min(width - 1, x + SPOT_REACH); nx++) {
+        const near = cell + dy * width + nx - x
+        if (near < 0 || near >= parent.length || parent[near] === -1) continue
+        const a = this.find(cell)
+        const b = this.find(near)
+        if (a === b) continue
+        parent[a] = b
+        this.count--
+      }
     }
   }
-  const roots = new Set<number>()
-  for (let i = 0; i < cells.length; i++) roots.add(find(i))
-  return roots.size
+
+  private find(cell: number): number {
+    const { parent } = this
+    while (parent[cell] !== cell) {
+      parent[cell] = parent[parent[cell]!]!
+      cell = parent[cell]!
+    }
+    return cell
+  }
 }
