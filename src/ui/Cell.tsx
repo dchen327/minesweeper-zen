@@ -13,6 +13,10 @@ type Props = {
   wrong: boolean
   lost: boolean
   pattern: boolean
+  /** Nothing is left to decide around it. */
+  finished: boolean
+  /** Settled for the player just now. */
+  auto: boolean
 }
 
 function label(props: Props): string {
@@ -41,6 +45,8 @@ export const Cell = memo(function Cell(props: Props) {
     exploded ? 'exploded' : '',
     open && count > 0 ? `n${count}` : '',
     pattern ? 'pattern' : '',
+    props.finished && !pattern && !showMine ? 'finished' : '',
+    props.auto ? 'auto' : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -48,7 +54,7 @@ export const Cell = memo(function Cell(props: Props) {
   return (
     <div className={className} data-i={index} role="gridcell" aria-label={label(props)}>
       <label className="cell-hit" htmlFor="ios-flag-switch" aria-hidden="true" />
-      {showMine ? <MineIcon crossed={wrong} /> : showFlag ? <FlagIcon /> : showMark ? <span className="mark">?</span> : open && count > 0 ? count : null}
+      {showMine ? <MineIcon crossed={wrong} /> : showFlag ? <FlagIcon /> : showMark ? <span className="mark">?</span> : open && count > 0 ? <span className="count">{count}</span> : null}
     </div>
   )
 })

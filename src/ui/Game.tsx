@@ -4,6 +4,7 @@ import { generate, type GenerateRequest, type GenerateResult } from '../engine/g
 import type { TrainingRequest, TrainingResult } from '../engine/generator.worker'
 import { dealTraining as findTrainingDeal, type TrainingSize } from '../engine/training'
 import { spaceAction, touchAction } from '../engine/input'
+import { finishedCells } from '../engine/focus'
 import { findHint, type Hint } from '../engine/hint'
 import { placeMines } from '../engine/placement'
 import { mulberry32, randomSeed } from '../engine/rng'
@@ -140,6 +141,9 @@ export function Game() {
   /** Server-timed run for the current game; the leaderboard trusts only the server's clock. */
   const runRef = useRef<Promise<string> | null>(openRun.current?.run ? Promise.resolve(openRun.current.run) : null)
   const [marks, setMarks] = useState(saved.current.marks)
+  const [focus, setFocus] = useState(saved.current.focus)
+  const focusRef = useRef(focus)
+  focusRef.current = focus
   const marksRef = useRef(marks)
   marksRef.current = marks
   const [best, setBest] = useState<BestTimes>(saved.current.best)
@@ -511,6 +515,11 @@ export function Game() {
   headScaleRef.current = headScale
   zoomRef.current = cellSize
 
+  const finished = useMemo(
+    () => (training && focus && board && phase !== 'lost' ? finishedCells(board) : null),
+    [training, focus, board, phase],
+  )
+
   const displayPressed = useMemo(() => {
     if (phase === 'generating' && pendingClick != null) {
       const next = new Set(pressed)
@@ -856,16 +865,16 @@ export function Game() {
   }
 
   function doReveal(index: number) {
-    dispatch({ type: 'reveal', index, now: Date.now() })
+    dispatch({ type: 'reveal', index, now: Date.now(), focus: focusRef.current })
   }
 
   function doFlag(index: number) {
     if (stateRef.current.phase !== 'playing') return
-    dispatch({ type: 'flag', index, now: Date.now(), marks: marksRef.current })
+    dispatch({ type: 'flag', index, now: Date.now(), marks: marksRef.current, focus: focusRef.current })
   }
 
   function doChord(index: number) {
-    dispatch({ type: 'chord', index, now: Date.now() })
+    dispatch({ type: 'chord', index, now: Date.now(), focus: focusRef.current })
   }
 
   function playAnyway() {
@@ -1490,6 +1499,8 @@ export function Game() {
           solved={drillSolved}
           onNext={() => newGame()}
           pattern={pattern}
+          finished={finished}
+          auto={state.auto}
           undo={canUndo}
           onUndo={undoLoss}
           covered={covered}
@@ -1513,8 +1524,13 @@ export function Game() {
             setFit(false)
             persist({ zoom: next, fit: false })
           }}
-          training={training}
-          onTraining={() => {
+          training={!training ? 'off' : focus ? 'focused' : 'full'}
+          onTraining={(choice) => {
+            if (choice !== 'off') {
+              setFocus(choice === 'focused')
+              persist({ focus: choice === 'focused' })
+            }
+            if ((choice !== 'off') === training) return
             setSettingsOpen(false)
             askFirst(toggleTraining)
           }}

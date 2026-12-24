@@ -1,4 +1,5 @@
 import { chord, createBoard, revealCell, toggleFlag, type Board } from '../engine/board'
+import { playEasy } from '../engine/focus'
 import { drillDone } from '../engine/training'
 import type { Config } from '../presets'
 
@@ -21,6 +22,8 @@ export type GameState = {
    * Null for a game saved before moves were kept.
    */
   moves: number[] | null
+  /** Cells the latest move settled on the player's behalf. */
+  auto: ReadonlySet<number> | null
   /** The position before the latest move, so one accidental death can be taken back. */
   previous: History | null
 }
@@ -41,9 +44,10 @@ export type Action =
       goalMine: Uint8Array
     }
   | { type: 'failed' }
-  | { type: 'reveal'; index: number; now: number }
-  | { type: 'flag'; index: number; now: number; marks?: boolean }
-  | { type: 'chord'; index: number; now: number }
+  // With `focus`, training plays the easy moves that follow.
+  | { type: 'reveal'; index: number; now: number; focus?: boolean }
+  | { type: 'flag'; index: number; now: number; marks?: boolean; focus?: boolean }
+  | { type: 'chord'; index: number; now: number; focus?: boolean }
   | { type: 'undo' }
   | { type: 'stop'; now: number }
   | { type: 'pause'; ms: number }
@@ -60,6 +64,7 @@ export function initialState(config: Config): GameState {
     failure: false,
     drill: null,
     moves: [],
+    auto: null,
     previous: null,
   }
 }
@@ -109,6 +114,7 @@ export function reducer(state: GameState, action: Action): GameState {
         ...state,
         ...state.previous,
         startedAt: state.startedAt,
+        auto: null,
         moves: state.moves && state.moves.slice(0, -1),
         previous: null,
       }
@@ -122,7 +128,8 @@ export function reducer(state: GameState, action: Action): GameState {
       if (state.phase !== 'playing' || !state.board) return state
       const board = toggleFlag(state.board, action.index, action.marks)
       if (board === state.board) return state
-      return remember(state, afterMove(state, board, action.now))
+      const placed = board.flagged[action.index] === 1
+      return remember(state, afterMove(state, board, action.now, placed && action.focus))
     }
     case 'reveal':
     case 'chord': {
@@ -134,7 +141,7 @@ export function reducer(state: GameState, action: Action): GameState {
       if (board === state.board) return state
       const move = action.type === 'reveal' ? action.index : -1 - action.index
       const moves = state.moves && [...state.moves, move]
-      return remember(state, { ...afterMove(state, board, action.now), moves })
+      return remember(state, { ...afterMove(state, board, action.now, action.focus), moves })
     }
     default:
       return state
@@ -185,8 +192,11 @@ function remember(state: GameState, next: GameState): GameState {
   }
 }
 
-function afterMove(state: GameState, board: Board, now: number): GameState {
-  if (board.status === 'lost') return settle(state, board, now)
+function afterMove(before: GameState, played: Board, now: number, focus = false): GameState {
+  if (played.status === 'lost') return settle({ ...before, auto: null }, played, now)
+  const easy = focus && before.drill && played.status === 'playing' ? playEasy(played) : null
+  const board = easy?.board ?? played
+  const state = { ...before, auto: easy && easy.cells.length > 0 ? new Set(easy.cells) : null }
   if (
     state.drill &&
     drillDone(board.revealed, board.flagged, state.drill.safe, state.drill.mine)

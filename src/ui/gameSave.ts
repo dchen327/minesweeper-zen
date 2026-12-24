@@ -117,6 +117,7 @@ export function restoreGame(value: unknown, now: number): GameState | null {
     failure: false,
     drill,
     moves: stored.moves ?? null,
+    auto: null,
     previous: readPrevious(stored.previous, board, startedAt),
   }
 }

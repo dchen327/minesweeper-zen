@@ -618,6 +618,7 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 
 .cell.open,
+.cell.finished,
 .cell.down {
   border-width: 1px;
   border-color: var(--bevel-mid);
@@ -630,6 +631,21 @@ button { -webkit-tap-highlight-color: transparent; }
   background: var(--hint);
   box-shadow: inset 0 0 0 3px var(--hint-edge);
   z-index: 1;
+}
+
+/* Focused training: what is settled steps back, so the open questions stand out. */
+.cell.finished .count,
+.cell.finished .icon { opacity: 0.22; }
+
+/* Cells settled for the player fade in, so it is clear what just changed. */
+.cell.auto { animation: settle 0.45s ease-out; }
+
+@keyframes settle {
+  from { opacity: 0.15; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cell.auto { animation: none; }
 }
 
 .counter.pattern { box-shadow: 0 0 0 3px #ffd21f; }

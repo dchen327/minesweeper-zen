@@ -6,6 +6,11 @@ import { Dialog } from './Dialog'
 
 const MODES: Record<Mode, string> = { light: 'Light', dark: 'Dark' }
 
+/** Focused fades finished numbers and plays the easy moves. */
+export type TrainingChoice = 'off' | 'focused' | 'full'
+
+const TRAINING: Record<TrainingChoice, string> = { off: 'Off', focused: 'Focused', full: 'Full board' }
+
 const ORDER: PresetName[] = ['beginner', 'intermediate', 'expert']
 
 type Props = {
@@ -13,13 +18,13 @@ type Props = {
   zoom: number
   /** The largest size that fits the window. */
   zoomLimit: number
-  training: boolean
+  training: TrainingChoice
   sound: boolean
   marks: boolean
   theme: ThemeChoice
   onPreset: (name: PresetName) => void
   onZoom: (zoom: number) => void
-  onTraining: () => void
+  onTraining: (choice: TrainingChoice) => void
   onSound: () => void
   onMarks: () => void
   onTheme: (theme: ThemeChoice) => void
@@ -63,10 +68,14 @@ export function SettingsTray({
             </Choice>
           ))}
         </Row>
+        <Row label="Training">
+          {(Object.keys(TRAINING) as TrainingChoice[]).map((choice) => (
+            <Choice key={choice} on={training === choice} onClick={() => onTraining(choice)}>
+              {TRAINING[choice]}
+            </Choice>
+          ))}
+        </Row>
         <Row label="Options">
-          <Choice on={training} onClick={onTraining}>
-            Training
-          </Choice>
           <Choice on={sound} onClick={onSound}>
             Sound
           </Choice>

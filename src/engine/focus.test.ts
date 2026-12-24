@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest'
+import { configFromPreset } from '../presets'
+import { initialState, reducer, type GameState } from '../ui/reducer'
+import { createBoard, neighborTable, toggleFlag, type Board } from './board'
+import { finishedCells, playEasy } from './focus'
+import { solveRest } from './solver'
+import { dealTraining, type TrainingSize } from './training'
+
+function open(width: number, height: number, mines: number[], revealed: number[], flagged: number[] = []): Board {
+  const bits = new Uint8Array(width * height)
+  for (const index of mines) bits[index] = 1
+  const board = createBoard(width, height, bits)
+  for (const index of revealed) board.revealed[index] = 1
+  for (const index of flagged) board.flagged[index] = 1
+  return board
+}
+
+function dealt(size: TrainingSize, seed: number): GameState {
+  const deal = dealTraining(seed, 20_000, size)!
+  const config = configFromPreset(size)
+  return reducer(reducer(initialState(config), { type: 'search', config }), { type: 'dealt', ...deal })
+}
+
+/** Whether a number still settles its neighbors on its own, counting only right flags. */
+function easyLeft({ width, height, counts, mines, revealed, flagged }: Board): boolean {
+  return neighborTable(width, height).some((around, at) => {
+    if (!revealed[at]) return false
+    const loose = around.filter((cell) => !revealed[cell] && !(flagged[cell] && mines[cell]))
+    const need = counts[at]! - around.filter((cell) => flagged[cell] && mines[cell]).length
+    return loose.length > 0 && (need === 0 || need === loose.length)
+  })
+}
+
+describe('easy moves', () => {
+  it('leaves only real decisions through whole training boards', () => {
+    let decisions = 0
+    let boards = 0
+    for (const [size, count] of [['intermediate', 40], ['expert', 20]] as const) {
+      for (let seed = 1; seed <= count; seed++) {
+        let state = dealt(size, seed)
+        boards++
+        for (let guard = 0; state.phase === 'playing' && guard < 400; guard++) {
+          const board = state.board!
+          expect(easyLeft(board)).toBe(false)
+          const step = solveRest(board)![0]!
+          expect(step.kind).not.toBe('easy')
+          for (const index of [...step.mine, ...step.safe]) {
+            if (state.phase !== 'playing' || state.board!.revealed[index] || state.board!.flagged[index]) continue
+            state = reducer(state, { type: board.mines[index] ? 'flag' : 'reveal', index, now: 1, focus: true })
+            decisions++
+          }
+          for (let i = 0; i < board.mines.length; i++) {
+            if (state.board!.revealed[i]) expect(board.mines[i]).toBe(0)
+            if (state.board!.flagged[i]) expect(board.mines[i]).toBe(1)
+          }
+        }
+        expect(state.phase).toBe('won')
+      }
+    }
+    expect(decisions / boards).toBeGreaterThan(2)
+    expect(decisions / boards).toBeLessThan(15)
+  }, 60_000)
+
+  it('never opens a mine or moves a wrong flag', () => {
+    // M . . M over 1 1 1 1, with the flag on a safe cell.
+    const board = open(4, 2, [0, 3], [4, 5, 6, 7], [1])
+    expect(playEasy(board)).toEqual({ board, cells: [] })
+    const right = playEasy(open(4, 2, [0, 3], [4, 5, 6, 7], [0]))
+    expect(right.board.status).toBe('won')
+    expect(right.cells.sort()).toEqual([1, 2])
+  })
+
+  it('stays out of normal games, full boards, and flags being taken off', () => {
+    const base = { ...initialState(configFromPreset('beginner')), phase: 'playing' as const, startedAt: 0 }
+    const board = open(4, 2, [0, 3], [4, 5, 6, 7])
+    const drill = { safe: Uint8Array.from([0, 1, 1, 0, 0, 0, 0, 0]), mine: new Uint8Array(8) }
+    const flag = { type: 'flag', index: 0, now: 1 } as const
+    expect(reducer({ ...base, board }, { ...flag, focus: true }).board!.revealed[1]).toBe(0)
+    expect(reducer({ ...base, board, drill }, flag).board!.revealed[1]).toBe(0)
+    expect(reducer({ ...base, board, drill }, { ...flag, focus: true }).phase).toBe('won')
+    const flagged = { ...base, board: toggleFlag(board, 0), drill }
+    expect(reducer(flagged, { ...flag, focus: true }).board!.flagged[0]).toBe(0)
+  })
+
+  it('goes back to before the losing click, easy moves included', () => {
+    const state = dealt('intermediate', 3)
+    const step = solveRest(state.board!)![0]!
+    const played = reducer(state, { type: 'reveal', index: step.safe[0]!, now: 1, focus: true })
+    const mine = [...played.board!.mines].findIndex((bit, i) => bit === 1 && !played.board!.flagged[i])
+    const lost = reducer(played, { type: 'reveal', index: mine, now: 2, focus: true })
+    expect(lost.phase).toBe('lost')
+    expect(reducer(lost, { type: 'undo' }).board).toEqual(played.board)
+  })
+})
+
+describe('finished cells', () => {
+  it('fades numbers and flags with nothing left around them', () => {
+    // 1 M over 1 1, all settled by the flag. Without it, nothing is.
+    expect([...finishedCells(open(2, 2, [1], [0, 2, 3], [1]))]).toEqual([1, 1, 1, 1])
+    expect([...finishedCells(open(2, 2, [1], [0, 2, 3]))]).toEqual([0, 0, 0, 0])
+  })
+
+  it('does not give a wrong flag away', () => {
+    // Flagging either end reads the same to the numbers in the middle.
+    const right = finishedCells(open(3, 2, [0], [3, 4, 5], [0]))
+    const wrong = finishedCells(open(3, 2, [2], [3, 4, 5], [0]))
+    expect(right[4]).toBe(wrong[4])
+    const both = [open(3, 1, [0], [1], [0]), open(3, 1, [2], [1], [0])].map((board) => [...finishedCells(board)])
+    expect(both[0]).toEqual(both[1])
+  })
+})

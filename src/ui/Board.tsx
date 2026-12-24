@@ -16,6 +16,8 @@ type Props = {
   solved: boolean
   onNext: () => void
   pattern: ReadonlySet<number>
+  finished: Uint8Array | null
+  auto: ReadonlySet<number> | null
   undo: boolean
   /** Whether the clock is running, which training has none of. */
   timed: boolean
@@ -40,6 +42,8 @@ export function Board({
   solved,
   onNext,
   pattern,
+  finished,
+  auto,
   undo,
   timed,
   ranked,
@@ -68,6 +72,8 @@ export function Board({
         wrong={lost && flagged && !mine}
         lost={lost}
         pattern={pattern.has(index)}
+        finished={finished?.[index] === 1}
+        auto={auto?.has(index) ?? false}
       />,
     )
   }
