@@ -4,7 +4,7 @@ import { generate, type GenerateRequest, type GenerateResult } from '../engine/g
 import type { TrainingRequest, TrainingResult } from '../engine/generator.worker'
 import { findTraining, type TrainingKind } from '../engine/training'
 import { spaceAction, touchAction } from '../engine/input'
-import { finishedCells } from '../engine/focus'
+import { finishedCells, type Practice } from '../engine/focus'
 import { explainHint, findHint, type Hint, type HintStep } from '../engine/hint'
 import { placeMines } from '../engine/placement'
 import { mulberry32, randomSeed } from '../engine/rng'
@@ -101,12 +101,12 @@ function trainingKindOf(save: SaveData): TrainingKind {
   const phone = !window.matchMedia(FIT_MEDIA).matches && window.innerWidth < 600 && window.innerHeight > window.innerWidth
   return {
     config: trainingConfig(save.last.preset === 'expert' ? 'expert' : 'intermediate', phone),
-    opening: !save.endgame,
+    practice: save.practice,
   }
 }
 
 function sameKind(a: TrainingKind, b: TrainingKind): boolean {
-  return a.opening === b.opening && a.config.width === b.config.width && a.config.mines === b.config.mines
+  return a.practice === b.practice && a.config.width === b.config.width && a.config.mines === b.config.mines
 }
 
 /** With question marks on, how long a flag in training waits for another click before it counts. */
@@ -156,9 +156,10 @@ export function Game() {
   const runRef = useRef<Promise<string> | null>(openRun.current?.run ? Promise.resolve(openRun.current.run) : null)
   const [marks, setMarks] = useState(saved.current.marks)
   const [autocomplete, setAutocomplete] = useState(saved.current.autocomplete)
-  const [endgame, setEndgame] = useState(saved.current.endgame)
-  const autocompleteRef = useRef(autocomplete)
-  autocompleteRef.current = autocomplete
+  const [practice, setPractice] = useState(saved.current.practice)
+  /** What to play for the player after each training move, if anything. */
+  const playRef = useRef<Practice | undefined>(undefined)
+  playRef.current = autocomplete ? practice : undefined
   const marksRef = useRef(marks)
   marksRef.current = marks
   const [best, setBest] = useState<BestTimes>(saved.current.best)
@@ -265,7 +266,7 @@ export function Game() {
   useEffect(() => {
     if (!state.held) return
     const timer = window.setTimeout(
-      () => dispatch({ type: 'release', now: Date.now(), focus: autocompleteRef.current }),
+      () => dispatch({ type: 'release', now: Date.now(), play: playRef.current }),
       FLAG_HOLD_MS,
     )
     return () => window.clearTimeout(timer)
@@ -556,7 +557,7 @@ export function Game() {
   headScaleRef.current = headScale
   zoomRef.current = cellSize
 
-  const trainingChoice: TrainingChoice = !training ? 'off' : endgame ? 'endgame' : 'focused'
+  const trainingChoice: TrainingChoice = training ? practice : 'off'
   const finished = useMemo(
     () => (training && board && phase !== 'lost' ? finishedCells(board) : null),
     [training, board, phase],
@@ -850,8 +851,8 @@ export function Game() {
     setSettingsOpen(false)
     askFirst(() => {
       if (choice !== 'off') {
-        setEndgame(choice === 'endgame')
-        persist({ endgame: choice === 'endgame' })
+        setPractice(choice)
+        persist({ practice: choice })
       }
       if (training && choice !== 'off') newGame()
       else toggleTraining()
@@ -926,16 +927,16 @@ export function Game() {
   }
 
   function doReveal(index: number) {
-    dispatch({ type: 'reveal', index, now: Date.now(), focus: autocompleteRef.current })
+    dispatch({ type: 'reveal', index, now: Date.now(), play: playRef.current })
   }
 
   function doFlag(index: number) {
     if (stateRef.current.phase !== 'playing') return
-    dispatch({ type: 'flag', index, now: Date.now(), marks: marksRef.current, focus: autocompleteRef.current })
+    dispatch({ type: 'flag', index, now: Date.now(), marks: marksRef.current, play: playRef.current })
   }
 
   function doChord(index: number) {
-    dispatch({ type: 'chord', index, now: Date.now(), focus: autocompleteRef.current })
+    dispatch({ type: 'chord', index, now: Date.now(), play: playRef.current })
   }
 
   function playAnyway() {

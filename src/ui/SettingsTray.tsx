@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import type { Practice } from '../engine/focus'
 import { PRESETS, type PresetName } from '../presets'
 import { ZOOM_MIN, sizeFromPercent, zoomPercent } from '../storage'
 import { THEMES, type Mode, type ThemeChoice } from '../themes/themes'
@@ -6,10 +7,15 @@ import { Dialog } from './Dialog'
 
 const MODES: Record<Mode, string> = { light: 'Light', dark: 'Dark' }
 
-/** Focused deals a whole board, and Endgame only the end of one. */
-export type TrainingChoice = 'off' | 'focused' | 'endgame'
+export type TrainingChoice = 'off' | Practice
 
-const TRAINING: Record<TrainingChoice, string> = { off: 'Off', focused: 'Focused', endgame: 'Endgame' }
+const TRAINING: Record<TrainingChoice, string> = {
+  off: 'Off',
+  mixed: 'Mixed',
+  endgame: 'Endgame',
+  tangles: 'Tangles',
+  counting: 'Counting',
+}
 
 const ORDER: PresetName[] = ['beginner', 'intermediate', 'expert']
 
@@ -73,7 +79,7 @@ export function SettingsTray({
             </Choice>
           ))}
         </Row>
-        <Row label="Training">
+        <Row label="Training" className="training">
           {(Object.keys(TRAINING) as TrainingChoice[]).map((choice) => (
             <Choice key={choice} on={training === choice} onClick={() => onTraining(choice)}>
               {TRAINING[choice]}

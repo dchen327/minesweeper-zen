@@ -1,4 +1,5 @@
 import { DEFAULT_THEME, readTheme, type ThemeChoice } from './themes/themes'
+import type { Practice } from './engine/focus'
 import { validSize } from './engine/placement'
 import { configFromPreset, presetOf, type Config, type PresetName } from './presets'
 
@@ -39,8 +40,7 @@ export type SaveData = {
   training: boolean
   /** Training plays the easy moves. */
   autocomplete: boolean
-  /** Training deals only the end of a board. */
-  endgame: boolean
+  practice: Practice
   sound: boolean
   marks: boolean
   scores: BestLists
@@ -55,7 +55,7 @@ export function defaultSave(): SaveData {
     last: configFromPreset('intermediate'),
     training: false,
     autocomplete: true,
-    endgame: false,
+    practice: 'mixed',
     sound: false,
     marks: false,
     scores: { beginner: [], intermediate: [], expert: [] },
@@ -116,7 +116,9 @@ function sanitize(value: unknown): SaveData {
   if (last) base.last = last
   if (record.training === true) base.training = true
   if (record.autocomplete === false) base.autocomplete = false
-  if (record.endgame === true) base.endgame = true
+  // Endgame had a setting of its own before the other kinds came.
+  if ((record as { endgame?: unknown }).endgame === true) base.practice = 'endgame'
+  if (record.practice && ['mixed', 'endgame', 'tangles', 'counting'].includes(record.practice)) base.practice = record.practice
   base.theme = readTheme(record.theme)
   if (record.fit === true) base.fit = true
   if (record.sound === true) base.sound = true

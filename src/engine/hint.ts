@@ -43,6 +43,31 @@ export function findHint(board: Board): Hint {
   return counted ? { numbers: counted.map((clue) => clue.at), mineCount: true } : { numbers: [], mineCount: false }
 }
 
+/** Every cell that a pair of numbers settles through the cells they share, flagged mines aside. */
+export function settledByPairs(board: Board): { safe: number[]; mine: number[] } {
+  const clues = readClues(board, rightFlags(board))
+  const safe = new Set<number>()
+  const mine = new Set<number>()
+  const { width } = board
+  for (const a of clues) {
+    for (const b of clues) {
+      if (a === b || Math.abs((a.at % width) - (b.at % width)) > 2 || Math.abs(a.at - b.at) > 2 * width + 2) continue
+      const shared = a.cells.filter((cell) => b.cells.includes(cell))
+      if (shared.length === 0) continue
+      const rest = b.cells.filter((cell) => !shared.includes(cell))
+      const outside = a.cells.length - shared.length
+      // The fewest and the most mines the shared cells can hold.
+      const low = Math.max(0, a.k - outside, b.k - rest.length)
+      const high = Math.min(shared.length, a.k, b.k)
+      if (high === 0) for (const cell of shared) safe.add(cell)
+      if (low === shared.length) for (const cell of shared) mine.add(cell)
+      if (low === b.k) for (const cell of rest) safe.add(cell)
+      if (b.k - high === rest.length) for (const cell of rest) mine.add(cell)
+    }
+  }
+  return { safe: [...safe], mine: [...mine] }
+}
+
 function rightFlags(board: Board): Uint8Array {
   return Uint8Array.from(board.flagged, (flag, i) => (flag && board.mines[i] ? 1 : 0))
 }

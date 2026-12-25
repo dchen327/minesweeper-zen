@@ -785,6 +785,12 @@ button { -webkit-tap-highlight-color: transparent; }
   row-gap: 10px;
 }
 
+/* Too many kinds of training for one line. */
+.training .settings-choices {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 /* Six themes sit better as two rows of three. */
 .themes .settings-choices:has(> :nth-child(6)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 

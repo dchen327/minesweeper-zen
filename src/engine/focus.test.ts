@@ -47,7 +47,7 @@ describe('easy moves', () => {
           expect(step.kind).not.toBe('easy')
           for (const index of [...step.mine, ...step.safe]) {
             if (state.phase !== 'playing' || state.board!.revealed[index] || state.board!.flagged[index]) continue
-            state = reducer(state, { type: board.mines[index] ? 'flag' : 'reveal', index, now: 1, focus: true })
+            state = reducer(state, { type: board.mines[index] ? 'flag' : 'reveal', index, now: 1, play: 'mixed' })
             decisions++
           }
           for (let i = 0; i < board.mines.length; i++) {
@@ -76,19 +76,19 @@ describe('easy moves', () => {
     const board = open(4, 2, [0, 3], [4, 5, 6, 7])
     const drill = { safe: Uint8Array.from([0, 1, 1, 0, 0, 0, 0, 0]), mine: new Uint8Array(8) }
     const flag = { type: 'flag', index: 0, now: 1 } as const
-    expect(reducer({ ...base, board }, { ...flag, focus: true }).board!.revealed[1]).toBe(0)
+    expect(reducer({ ...base, board }, { ...flag, play: 'mixed' }).board!.revealed[1]).toBe(0)
     expect(reducer({ ...base, board, drill }, flag).board!.revealed[1]).toBe(0)
-    expect(reducer({ ...base, board, drill }, { ...flag, focus: true }).phase).toBe('won')
+    expect(reducer({ ...base, board, drill }, { ...flag, play: 'mixed' }).phase).toBe('won')
     const flagged = { ...base, board: toggleFlag(board, 0), drill }
-    expect(reducer(flagged, { ...flag, focus: true }).board!.flagged[0]).toBe(0)
+    expect(reducer(flagged, { ...flag, play: 'mixed' }).board!.flagged[0]).toBe(0)
   })
 
   it('holds a flag that may become a question mark', () => {
     const base = { ...initialState(configFromPreset('beginner')), phase: 'playing' as const }
     const board = open(4, 2, [0, 3], [4, 5, 6, 7])
     const drill = { safe: Uint8Array.from([0, 1, 1, 0, 0, 0, 0, 0]), mine: new Uint8Array(8) }
-    const flag = { type: 'flag', index: 0, now: 1, marks: true, focus: true } as const
-    const release = { type: 'release', now: 2, focus: true } as const
+    const flag = { type: 'flag', index: 0, now: 1, marks: true, play: 'mixed' } as const
+    const release = { type: 'release', now: 2, play: 'mixed' } as const
     const held = reducer({ ...base, board, drill }, flag)
     expect([held.held, held.phase, held.board!.flagged[0], held.board!.revealed[1]]).toEqual([true, 'playing', 1, 0])
     expect(reducer(held, release)).toMatchObject({ phase: 'won', held: false })
@@ -99,7 +99,7 @@ describe('easy moves', () => {
 
     // A flag that solves the board waits too, with or without the easy moves.
     const last = { safe: new Uint8Array(8), mine: Uint8Array.from([1, 0, 0, 0, 0, 0, 0, 0]) }
-    const solved = reducer({ ...base, board, drill: last }, { ...flag, focus: false })
+    const solved = reducer({ ...base, board, drill: last }, { ...flag, play: undefined })
     expect(solved.phase).toBe('playing')
     expect(reducer(solved, { type: 'release', now: 2 }).phase).toBe('won')
     expect(reducer({ ...base, board }, flag).held).toBe(false)
@@ -111,7 +111,7 @@ describe('easy moves', () => {
     const mine = Uint8Array.from(state.board!.mines, (_, i) => (i === index ? 1 : 0))
     const drill = { safe: new Uint8Array(mine.length), mine }
     expect(restoreGame(snapshotGame({ ...state, drill }, 1), 2)!.held).toBe(false)
-    const held = reducer({ ...state, drill }, { type: 'flag', index, now: 1, marks: true, focus: true })
+    const held = reducer({ ...state, drill }, { type: 'flag', index, now: 1, marks: true, play: 'mixed' })
     const restored = restoreGame(snapshotGame(held, 1), 2)!
     expect(restored.held).toBe(true)
     expect(reducer(restored, { type: 'release', now: 3 }).phase).toBe('won')
@@ -120,9 +120,9 @@ describe('easy moves', () => {
   it('goes back to before the losing click, easy moves included', () => {
     const state = dealt('intermediate', 3)
     const step = solveRest(state.board!)![0]!
-    const played = reducer(state, { type: 'reveal', index: step.safe[0]!, now: 1, focus: true })
+    const played = reducer(state, { type: 'reveal', index: step.safe[0]!, now: 1, play: 'mixed' })
     const mine = [...played.board!.mines].findIndex((bit, i) => bit === 1 && !played.board!.flagged[i])
-    const lost = reducer(played, { type: 'reveal', index: mine, now: 2, focus: true })
+    const lost = reducer(played, { type: 'reveal', index: mine, now: 2, play: 'mixed' })
     expect(lost.phase).toBe('lost')
     expect(reducer(lost, { type: 'undo' }).board).toEqual(played.board)
   })

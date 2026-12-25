@@ -1,4 +1,51 @@
 import { neighborTable, revealCell, type Board } from './board'
+import { explainHint, findHint, settledByPairs, type Hint } from './hint'
+
+/**
+ * What training is for. `mixed` is a whole board of hard decisions, and `endgame`
+ * only the end of one. `tangles` stops only where it takes three numbers or more,
+ * and `counting` only where it takes the mine counter.
+ */
+export type Practice = 'mixed' | 'endgame' | 'tangles' | 'counting'
+
+/** Plays up to the next decision worth practicing. */
+export function playUpTo(board: Board, practice: Practice): { board: Board; cells: number[] } {
+  let { board: next, cells } = playEasy(board)
+  if (practice === 'mixed' || practice === 'endgame') return { board: next, cells }
+  while (next.status === 'playing') {
+    let { safe, mine } = settledByPairs(next)
+    if (safe.length + mine.length === 0) {
+      const hint = findHint(next)
+      if (hint.mineCount === (practice === 'counting')) break
+      safe = provenSafe(next, hint)
+      mine = []
+    }
+    const flagged = next.flagged.slice()
+    for (const cell of mine) flagged[cell] = 1
+    let after: Board = { ...next, flagged }
+    for (const cell of safe) after = revealCell(after, cell)
+    after = playEasy(after).board
+    const settled = changed(next, after)
+    // A wrong flag can sit on the only cell left to open.
+    if (settled.length === 0) break
+    cells = cells.concat(settled)
+    next = after
+  }
+  return { board: next, cells }
+}
+
+/** The cells a hint leads to. */
+export function provenSafe(board: Board, hint: Hint): number[] {
+  return explainHint(board, hint).at(-1)?.cells ?? []
+}
+
+function changed(before: Board, after: Board): number[] {
+  const cells: number[] = []
+  for (let i = 0; i < after.mines.length; i++) {
+    if (before.revealed[i] !== after.revealed[i] || before.flagged[i] !== after.flagged[i]) cells.push(i)
+  }
+  return cells
+}
 
 /**
  * Plays every move that one number settles on its own, until none is left. Only

@@ -6,7 +6,7 @@ import { createBoard, neighborTable } from './board'
 import { mulberry32 } from './rng'
 import { explainHint, findHint } from './hint'
 import { solveRest } from './solver'
-import { dealOpening, dealTraining, type TrainingDeal } from './training'
+import { dealOpening, dealPractice, dealTraining, type TrainingDeal } from './training'
 
 /** Replays the deal and reports whether any step left needs the mine count. */
 function restNeedsCount(deal: TrainingDeal, size: 'intermediate' | 'expert'): boolean {
@@ -156,13 +156,49 @@ describe('boards from the opening', () => {
             // The solver skips the biggest tangles, but a hint must still explain them.
             index = explainHint(board, findHint(board)).at(-1)!.cells[0]!
           }
-          state = reducer(state, { type: board.mines[index] ? 'flag' : 'reveal', index, now: 1, focus: true })
+          state = reducer(state, { type: board.mines[index] ? 'flag' : 'reveal', index, now: 1, play: 'mixed' })
           decisions++
         }
         expect(state.phase).toBe('won')
         counts.push(decisions)
       }
       expect(counts.sort((a, b) => a - b)[3]).toBeGreaterThanOrEqual(10)
+    }, 60_000)
+  }
+
+  for (const practice of ['tangles', 'counting'] as const) {
+    it(`stops only at the decisions it is for: ${practice}`, () => {
+      for (const config of [configFromPreset('intermediate'), trainingConfig('expert', true)]) {
+        for (let seed = 1; seed <= 4; seed++) {
+          const deal = dealPractice(seed, 20_000, config, practice)!
+          let state = reducer(reducer(initialState(config), { type: 'search', config }), { type: 'dealt', ...deal })
+          let decisions = 0
+          while (state.phase === 'playing' && decisions < 50) {
+            const board = state.board!
+            const hint = findHint(board)
+            if (practice === 'counting') expect(hint.mineCount).toBe(true)
+            else expect([hint.mineCount, hint.numbers.length >= 3]).toEqual([false, true])
+            const index = explainHint(board, hint).at(-1)!.cells[0]!
+            state = reducer(state, { type: 'reveal', index, now: 1, play: practice })
+            decisions++
+            for (let i = 0; i < board.mines.length; i++) {
+              if (state.board!.flagged[i]) expect(board.mines[i]).toBe(1)
+            }
+          }
+          expect(state.phase).toBe('won')
+        }
+      }
+    }, 60_000)
+
+    it(`leaves a wrong flag alone and never opens a mine: ${practice}`, () => {
+      const config = configFromPreset('intermediate')
+      const deal = dealPractice(7, 20_000, config, practice)!
+      const state = reducer(reducer(initialState(config), { type: 'search', config }), { type: 'dealt', ...deal })
+      const wrong = deal.goalSafe.indexOf(1)
+      const flagged = reducer(state, { type: 'flag', index: wrong, now: 1, play: practice })
+      expect(flagged.phase).toBe('playing')
+      expect(flagged.board!.flagged[wrong]).toBe(1)
+      expect(flagged.board!.revealed.some((open, i) => open === 1 && deal.mines[i] === 1)).toBe(false)
     }, 60_000)
   }
 

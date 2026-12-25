@@ -1,5 +1,6 @@
 import { createBoard, revealCell, type Board } from './board'
-import { playEasy } from './focus'
+import { playEasy, playUpTo, provenSafe, type Practice } from './focus'
+import { findHint } from './hint'
 import { placeMines } from './placement'
 import type { Config } from '../presets'
 import { mulberry32 } from './rng'
@@ -21,11 +22,14 @@ export type TrainingDeal = {
   count: boolean
 }
 
-/** What training deals: whole boards from the opening, or only the end of one. */
-export type TrainingKind = { config: Config; opening: boolean }
+type Deal = Pick<TrainingDeal, 'mines' | 'revealed' | 'flagged' | 'goalSafe' | 'goalMine'>
 
-export function findTraining(seed: number, budgetMs: number, { config, opening }: TrainingKind) {
-  return (opening ? dealOpening : dealTraining)(seed, budgetMs, config)
+export type TrainingKind = { config: Config; practice: Practice }
+
+export function findTraining(seed: number, budgetMs: number, { config, practice }: TrainingKind): Deal | null {
+  if (practice === 'mixed') return dealOpening(seed, budgetMs, config)
+  if (practice === 'endgame') return dealTraining(seed, budgetMs, config)
+  return dealPractice(seed, budgetMs, config, practice)
 }
 
 const MIN_SPOTS = 3
@@ -128,7 +132,7 @@ export function dealOpening(
   seed: number,
   budgetMs: number,
   { width, height, mines }: Config,
-): Pick<TrainingDeal, 'mines' | 'revealed' | 'flagged' | 'goalSafe' | 'goalMine'> | null {
+): Deal | null {
   const total = width * height
   const rng = mulberry32(seed)
   const started = Date.now()
@@ -149,10 +153,62 @@ export function dealOpening(
     most = steps.length
     best = opened
   }
-  if (!best) return null
-  const { mines: placed, revealed, flagged } = best
-  const goalSafe = Uint8Array.from(placed, (mine, i) => (mine || revealed[i] ? 0 : 1))
-  return { mines: placed, revealed, flagged, goalSafe, goalMine: new Uint8Array(total) }
+  return best && dealOf(best)
+}
+
+function dealOf({ mines, revealed, flagged }: Board): Deal {
+  const goalSafe = Uint8Array.from(mines, (mine, i) => (mine || revealed[i] ? 0 : 1))
+  return { mines, revealed, flagged, goalSafe, goalMine: new Uint8Array(mines.length) }
+}
+
+/** These decisions are rare, so the search takes longer, but stops early at a board with plenty. */
+const RARE = { tangles: { searchMs: 600, plenty: 6 }, counting: { searchMs: 400, plenty: 4 } }
+
+/** A no-guess board played up to its first decision of a rare kind, picked for having many of them. */
+export function dealPractice(
+  seed: number,
+  budgetMs: number,
+  { width, height, mines }: Config,
+  practice: 'tangles' | 'counting',
+): Deal | null {
+  const { searchMs, plenty } = RARE[practice]
+  const rng = mulberry32(seed)
+  const started = Date.now()
+  let best: Board | null = null
+  let most = 0
+  while (most < plenty) {
+    const spent = Date.now() - started
+    if (spent >= budgetMs || (best && spent >= searchMs)) break
+    const first = Math.floor(rng() * width * height)
+    const board = createBoard(width, height, placeMines(width, height, mines, first, rng))
+    if (board.counts[first] !== 0) continue
+    const steps = solveHard(board, first)
+    if (!steps || (practice === 'counting' && !steps.some((step) => step.count))) continue
+    const start = playUpTo(revealCell(board, first), practice).board
+    const decisions = countDecisions(start, practice)
+    if (decisions <= most) continue
+    most = decisions
+    best = start
+  }
+  return best && dealOf(best)
+}
+
+/** A board that takes longer than this to play ahead after a move would feel stuck. */
+const MAX_TURN_MS = 60
+
+/** How many decisions of its kind a board takes to finish, or 0 if it cannot be or is slow. */
+function countDecisions(start: Board, practice: Practice): number {
+  let board = start
+  let decisions = 0
+  while (board.status === 'playing') {
+    const turn = performance.now()
+    const cells = provenSafe(board, findHint(board))
+    if (cells.length === 0) return 0
+    board = playUpTo(revealCell(board, cells[0]!), practice).board
+    if (performance.now() - turn > MAX_TURN_MS) return 0
+    decisions++
+  }
+  return decisions
 }
 
 /**
