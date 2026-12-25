@@ -2,13 +2,13 @@ import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type
 import { flagCount, neighborTable } from '../engine/board'
 import { generate, type GenerateRequest, type GenerateResult } from '../engine/generator'
 import type { TrainingRequest, TrainingResult } from '../engine/generator.worker'
-import { dealTraining as findTrainingDeal, type TrainingSize } from '../engine/training'
+import { findTraining, type TrainingKind } from '../engine/training'
 import { spaceAction, touchAction } from '../engine/input'
 import { finishedCells } from '../engine/focus'
 import { explainHint, findHint, type Hint, type HintStep } from '../engine/hint'
 import { placeMines } from '../engine/placement'
 import { mulberry32, randomSeed } from '../engine/rng'
-import { configFromPreset, type PresetName } from '../presets'
+import { configFromPreset, trainingConfig, type PresetName } from '../presets'
 import { MAX_SECONDS, ZOOM_BASE, ZOOM_MAX_TOUCH, ZOOM_MIN, clampZoom, loadSave, recordBest, recordScore, writeSave, type BestLists, type BestTimes, type SaveData } from '../storage'
 import { Board } from './Board'
 import { Dialog } from './Dialog'
@@ -36,7 +36,7 @@ import { TopScoreDialog } from './TopScore'
 import { loadGame, writeClock, writeGame } from './gameSave'
 import { initialState, reducer, type Phase } from './reducer'
 import { fitCell, headerScale, pinchVisualZoom, scrollAfterZoom } from './pinch'
-import { SettingsTray } from './SettingsTray'
+import { SettingsTray, type TrainingChoice } from './SettingsTray'
 import { playCue, unlockSound } from './sound'
 import type { Mood } from './Face'
 import { setIdle } from '../update'
@@ -45,6 +45,8 @@ import { setIdle } from '../update'
 const FIT_MEDIA = '(hover: hover) and (pointer: fine)'
 const LONG_PRESS_MS = 450
 const TOUCH_SLOP = 12
+/** Everything beside the board across a phone's screen. */
+const PANEL_SIDES = 60
 const TRAINING_BUDGET_MS = 1500
 const GENERATE_BUDGET_MS = 1500
 /** A board is nearly always found well within this, before a worker could even load. */
@@ -60,7 +62,7 @@ const WORKER_GRACE_MS = 2500
 type Stoppable = { terminate: () => void }
 
 type PrefetchSlot = {
-  size: TrainingSize
+  kind: TrainingKind
   race: Stoppable | null
   result: TrainingResult | null
   waiter: ((result: TrainingResult) => void) | null
@@ -95,14 +97,22 @@ function startWorker<T>(request: unknown, budgetMs: number, onResult: (data: T) 
 }
 
 /** Training plays at Expert size when Expert was the last board picked, otherwise Intermediate. */
-function trainingSizeOf(save: SaveData): TrainingSize {
-  return save.last.preset === 'expert' ? 'expert' : 'intermediate'
+function trainingKindOf(save: SaveData): TrainingKind {
+  const phone = !window.matchMedia(FIT_MEDIA).matches && window.innerWidth < 600 && window.innerHeight > window.innerWidth
+  return {
+    config: trainingConfig(save.last.preset === 'expert' ? 'expert' : 'intermediate', phone),
+    opening: !save.endgame,
+  }
 }
 
-/** A loss keeps the clock running, since it can still be taken back. */
+function sameKind(a: TrainingKind, b: TrainingKind): boolean {
+  return a.opening === b.opening && a.config.width === b.config.width && a.config.mines === b.config.mines
+}
+
 /** With question marks on, how long a flag in training waits for another click before it counts. */
 const FLAG_HOLD_MS = 600
 
+/** A loss keeps the clock running, since it can still be taken back. */
 const clockRuns = (phase: Phase) => phase === 'playing' || phase === 'lost'
 
 export function Game() {
@@ -111,7 +121,7 @@ export function Game() {
   const [state, dispatch] = useReducer(reducer, undefined, () => {
     if (resumed.current) return resumed.current
     return saved.current.training
-      ? { ...initialState(configFromPreset(trainingSizeOf(saved.current))), phase: 'generating' as const }
+      ? { ...initialState(trainingKindOf(saved.current).config), phase: 'generating' as const }
       : initialState(saved.current.last)
   })
   const [zoom, setZoom] = useState(saved.current.zoom)
@@ -145,9 +155,10 @@ export function Game() {
   /** Server-timed run for the current game; the leaderboard trusts only the server's clock. */
   const runRef = useRef<Promise<string> | null>(openRun.current?.run ? Promise.resolve(openRun.current.run) : null)
   const [marks, setMarks] = useState(saved.current.marks)
-  const [focus, setFocus] = useState(saved.current.focus)
-  const focusRef = useRef(focus)
-  focusRef.current = focus
+  const [autocomplete, setAutocomplete] = useState(saved.current.autocomplete)
+  const [endgame, setEndgame] = useState(saved.current.endgame)
+  const autocompleteRef = useRef(autocomplete)
+  autocompleteRef.current = autocomplete
   const marksRef = useRef(marks)
   marksRef.current = marks
   const [best, setBest] = useState<BestTimes>(saved.current.best)
@@ -254,7 +265,7 @@ export function Game() {
   useEffect(() => {
     if (!state.held) return
     const timer = window.setTimeout(
-      () => dispatch({ type: 'release', now: Date.now(), focus: focusRef.current }),
+      () => dispatch({ type: 'release', now: Date.now(), focus: autocompleteRef.current }),
       FLAG_HOLD_MS,
     )
     return () => window.clearTimeout(timer)
@@ -303,7 +314,7 @@ export function Game() {
     }
     const trainingOn = resumed.current.drill != null
     if (trainingOn !== saved.current.training) persist({ training: trainingOn })
-    if (trainingOn) prefetchTraining(trainingSizeOf(saveRef.current))
+    if (trainingOn) prefetchTraining(trainingKindOf(saveRef.current))
   }, [])
 
   useEffect(() => {
@@ -536,15 +547,19 @@ export function Game() {
   const zoomLimit = fitSize ?? ZOOM_MAX_TOUCH
   const zoomLimitRef = useRef(zoomLimit)
   zoomLimitRef.current = zoomLimit
-  const cellSize = fit && fitSize != null ? fitSize : Math.min(zoomLimit, Math.max(ZOOM_MIN, zoom))
+  // Until the player zooms, a phone's training board shrinks a little where 28 px cells would run off the side.
+  const phoneBoard = fitSize == null && config.width === trainingConfig('expert', true).width
+  const wanted = phoneBoard && zoom === ZOOM_BASE ? Math.min(zoom, Math.floor((window.innerWidth - PANEL_SIDES) / config.width)) : zoom
+  const cellSize = fit && fitSize != null ? fitSize : Math.min(zoomLimit, Math.max(ZOOM_MIN, wanted))
   const headScale = (size: number) => (fitSize == null ? 1 : headerScale(size, config.width, ZOOM_BASE))
   const headScaleRef = useRef(headScale)
   headScaleRef.current = headScale
   zoomRef.current = cellSize
 
+  const trainingChoice: TrainingChoice = !training ? 'off' : endgame ? 'endgame' : 'focused'
   const finished = useMemo(
-    () => (training && focus && board && phase !== 'lost' ? finishedCells(board) : null),
-    [training, focus, board, phase],
+    () => (training && board && phase !== 'lost' ? finishedCells(board) : null),
+    [training, board, phase],
   )
 
   const displayPressed = useMemo(() => {
@@ -713,7 +728,7 @@ export function Game() {
    * so a slow search never holds up the board. If every search fails, the deal is
    * made on this thread.
    */
-  function requestTraining(size: TrainingSize, onResult: (result: TrainingResult) => void): Stoppable {
+  function requestTraining(wanted: TrainingKind, onResult: (result: TrainingResult) => void): Stoppable {
     let done = false
     let failed = 0
     const workers: Stoppable[] = []
@@ -730,7 +745,7 @@ export function Game() {
       },
     }
     for (let i = 0; i < TRAINING_WORKERS; i++) {
-      const request: TrainingRequest = { kind: 'training', seed: randomSeed(), budgetMs: TRAINING_BUDGET_MS, size }
+      const request: TrainingRequest = { kind: 'training', seed: randomSeed(), budgetMs: TRAINING_BUDGET_MS, wanted }
       workers.push(
         startWorker<TrainingResult>(request, TRAINING_BUDGET_MS, (result) => {
           if (result.ok) finish(result)
@@ -743,17 +758,17 @@ export function Game() {
       if (done) return
       failed += 1
       if (failed < TRAINING_WORKERS) return
-      const deal = findTrainingDeal(randomSeed(), FALLBACK_BUDGET_MS, size)
+      const deal = findTraining(randomSeed(), FALLBACK_BUDGET_MS, wanted)
       finish(deal ? { ok: true, kind: 'training', ...deal } : { ok: false, kind: 'training' })
     }
     return race
   }
 
   /** The next board is searched while this one is played, so Next does not wait. */
-  function prefetchTraining(size: TrainingSize) {
+  function prefetchTraining(kind: TrainingKind) {
     stopPrefetch()
-    const slot: PrefetchSlot = { size, race: null, result: null, waiter: null }
-    slot.race = requestTraining(size, (result) => {
+    const slot: PrefetchSlot = { kind, race: null, result: null, waiter: null }
+    slot.race = requestTraining(kind, (result) => {
       slot.race = null
       slot.result = result
       slot.waiter?.(result)
@@ -766,7 +781,7 @@ export function Game() {
     prefetchRef.current = null
   }
 
-  function takeTraining(token: number, size: TrainingSize, result: TrainingResult) {
+  function takeTraining(token: number, kind: TrainingKind, result: TrainingResult) {
     if (token !== tokenRef.current) return
     stopWorkers()
     if (!result.ok) {
@@ -781,7 +796,7 @@ export function Game() {
       goalSafe: result.goalSafe,
       goalMine: result.goalMine,
     })
-    prefetchTraining(size)
+    prefetchTraining(kind)
   }
 
   function dealTraining() {
@@ -790,22 +805,22 @@ export function Game() {
     scored.current = null
     setNewBest(null)
     clearGesture()
-    const size = trainingSizeOf(saveRef.current)
-    dispatch({ type: 'search', config: configFromPreset(size) })
+    const kind = trainingKindOf(saveRef.current)
+    dispatch({ type: 'search', config: kind.config })
     const ready = prefetchRef.current
-    if (ready && ready.size === size && ready.result?.ok) {
+    if (ready && sameKind(ready.kind, kind) && ready.result?.ok) {
       prefetchRef.current = null
-      takeTraining(token, size, ready.result)
+      takeTraining(token, kind, ready.result)
       return
     }
-    if (ready && ready.size === size && ready.race) {
+    if (ready && sameKind(ready.kind, kind) && ready.race) {
       prefetchRef.current = null
       workersRef.current = [ready.race]
-      ready.waiter = (result) => takeTraining(token, size, result)
+      ready.waiter = (result) => takeTraining(token, kind, result)
       return
     }
     stopPrefetch()
-    workersRef.current = [requestTraining(size, (result) => takeTraining(token, size, result))]
+    workersRef.current = [requestTraining(kind, (result) => takeTraining(token, kind, result))]
   }
 
   function choosePreset(name: PresetName) {
@@ -828,6 +843,19 @@ export function Game() {
       stopPrefetch()
       newGame(saveRef.current.last)
     }
+  }
+
+  function chooseTraining(choice: TrainingChoice) {
+    if (choice === trainingChoice) return
+    setSettingsOpen(false)
+    askFirst(() => {
+      if (choice !== 'off') {
+        setEndgame(choice === 'endgame')
+        persist({ endgame: choice === 'endgame' })
+      }
+      if (training && choice !== 'off') newGame()
+      else toggleTraining()
+    })
   }
 
   /**
@@ -898,16 +926,16 @@ export function Game() {
   }
 
   function doReveal(index: number) {
-    dispatch({ type: 'reveal', index, now: Date.now(), focus: focusRef.current })
+    dispatch({ type: 'reveal', index, now: Date.now(), focus: autocompleteRef.current })
   }
 
   function doFlag(index: number) {
     if (stateRef.current.phase !== 'playing') return
-    dispatch({ type: 'flag', index, now: Date.now(), marks: marksRef.current, focus: focusRef.current })
+    dispatch({ type: 'flag', index, now: Date.now(), marks: marksRef.current, focus: autocompleteRef.current })
   }
 
   function doChord(index: number) {
-    dispatch({ type: 'chord', index, now: Date.now(), focus: focusRef.current })
+    dispatch({ type: 'chord', index, now: Date.now(), focus: autocompleteRef.current })
   }
 
   function playAnyway() {
@@ -1566,16 +1594,8 @@ export function Game() {
             setFit(false)
             persist({ zoom: next, fit: false })
           }}
-          training={!training ? 'off' : focus ? 'focused' : 'full'}
-          onTraining={(choice) => {
-            if (choice !== 'off') {
-              setFocus(choice === 'focused')
-              persist({ focus: choice === 'focused' })
-            }
-            if ((choice !== 'off') === training) return
-            setSettingsOpen(false)
-            askFirst(toggleTraining)
-          }}
+          training={trainingChoice}
+          onTraining={chooseTraining}
           sound={sound}
           onSound={() => {
             const next = !sound
@@ -1595,6 +1615,11 @@ export function Game() {
           onMarks={() => {
             setMarks(!marks)
             persist({ marks: !marks })
+          }}
+          autocomplete={autocomplete}
+          onAutocomplete={() => {
+            setAutocomplete(!autocomplete)
+            persist({ autocomplete: !autocomplete })
           }}
           onLeaderboard={() => {
             setSettingsOpen(false)

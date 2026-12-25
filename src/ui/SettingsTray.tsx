@@ -6,10 +6,10 @@ import { Dialog } from './Dialog'
 
 const MODES: Record<Mode, string> = { light: 'Light', dark: 'Dark' }
 
-/** Focused fades finished numbers and plays the easy moves. */
-export type TrainingChoice = 'off' | 'focused' | 'full'
+/** Focused deals a whole board, and Endgame only the end of one. */
+export type TrainingChoice = 'off' | 'focused' | 'endgame'
 
-const TRAINING: Record<TrainingChoice, string> = { off: 'Off', focused: 'Focused', full: 'Full board' }
+const TRAINING: Record<TrainingChoice, string> = { off: 'Off', focused: 'Focused', endgame: 'Endgame' }
 
 const ORDER: PresetName[] = ['beginner', 'intermediate', 'expert']
 
@@ -21,12 +21,15 @@ type Props = {
   training: TrainingChoice
   sound: boolean
   marks: boolean
+  /** Plays the easy moves, in training only. */
+  autocomplete: boolean
   theme: ThemeChoice
   onPreset: (name: PresetName) => void
   onZoom: (zoom: number) => void
   onTraining: (choice: TrainingChoice) => void
   onSound: () => void
   onMarks: () => void
+  onAutocomplete: () => void
   onTheme: (theme: ThemeChoice) => void
   onLeaderboard: () => void
   onClose: () => void
@@ -39,12 +42,14 @@ export function SettingsTray({
   training,
   sound,
   marks,
+  autocomplete,
   theme,
   onPreset,
   onZoom,
   onTraining,
   onSound,
   onMarks,
+  onAutocomplete,
   onTheme,
   onLeaderboard,
   onClose,
@@ -82,6 +87,11 @@ export function SettingsTray({
           <Choice on={marks} onClick={onMarks}>
             Marks (?)
           </Choice>
+          {training !== 'off' && (
+            <Choice on={autocomplete} onClick={onAutocomplete}>
+              Autocomplete
+            </Choice>
+          )}
         </Row>
         <Row label="Mode">
           {(Object.keys(MODES) as Mode[]).map((mode) => (

@@ -1,7 +1,7 @@
 import { generate, type GenerateRequest } from './generator'
-import { dealTraining, type TrainingSize } from './training'
+import { findTraining, type TrainingKind } from './training'
 
-export type TrainingRequest = { kind: 'training'; seed: number; budgetMs: number; size: TrainingSize }
+export type TrainingRequest = { kind: 'training'; seed: number; budgetMs: number; wanted: TrainingKind }
 
 export type TrainingResult =
   | {
@@ -18,7 +18,7 @@ export type TrainingResult =
 self.onmessage = (event: MessageEvent<GenerateRequest | TrainingRequest>) => {
   const data = event.data
   if ('kind' in data) {
-    const deal = dealTraining(data.seed, data.budgetMs, data.size)
+    const deal = findTraining(data.seed, data.budgetMs, data.wanted)
     const result: TrainingResult = deal
       ? {
           ok: true,

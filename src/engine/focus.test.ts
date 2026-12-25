@@ -5,7 +5,7 @@ import { initialState, reducer, type GameState } from '../ui/reducer'
 import { createBoard, neighborTable, toggleFlag, type Board } from './board'
 import { finishedCells, playEasy } from './focus'
 import { solveRest } from './solver'
-import { dealTraining, type TrainingSize } from './training'
+import { dealTraining } from './training'
 
 function open(width: number, height: number, mines: number[], revealed: number[], flagged: number[] = []): Board {
   const bits = new Uint8Array(width * height)
@@ -16,8 +16,8 @@ function open(width: number, height: number, mines: number[], revealed: number[]
   return board
 }
 
-function dealt(size: TrainingSize, seed: number): GameState {
-  const deal = dealTraining(seed, 20_000, size)!
+function dealt(size: 'intermediate' | 'expert', seed: number): GameState {
+  const deal = dealTraining(seed, 20_000, configFromPreset(size))!
   const config = configFromPreset(size)
   return reducer(reducer(initialState(config), { type: 'search', config }), { type: 'dealt', ...deal })
 }

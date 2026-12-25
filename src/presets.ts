@@ -25,3 +25,22 @@ export function presetOf(width: number, height: number, mines: number): PresetNa
   }
   return null
 }
+
+/** Training on a phone held upright deals boards that are all in view, so there is nothing to pan to. */
+const PHONE: Record<'intermediate' | 'expert', { width: number; height: number; mines: number }> = {
+  intermediate: { width: 11, height: 17, mines: 30 },
+  expert: { width: 11, height: 17, mines: 36 },
+}
+
+export function trainingConfig(preset: 'intermediate' | 'expert', phone: boolean): Config {
+  return phone ? { ...PHONE[preset], preset } : configFromPreset(preset)
+}
+
+/** The level of a training board of either size. */
+export function trainingPresetOf(width: number, height: number, mines: number): PresetName | null {
+  for (const name of ['intermediate', 'expert'] as const) {
+    const phone = PHONE[name]
+    if (phone.width === width && phone.height === height && phone.mines === mines) return name
+  }
+  return presetOf(width, height, mines)
+}

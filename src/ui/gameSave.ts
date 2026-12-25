@@ -1,6 +1,6 @@
 import { createBoard, type Status } from '../engine/board'
 import { drillDone } from '../engine/training'
-import { presetOf } from '../presets'
+import { presetOf, trainingPresetOf } from '../presets'
 import { MAX_SECONDS } from '../storage'
 import type { GameState } from './reducer'
 
@@ -77,7 +77,7 @@ function storedPrevious(state: GameState): StoredPrevious | null {
 export function restoreGame(value: unknown, now: number): GameState | null {
   const stored = readStored(value)
   if (!stored) return null
-  const preset = presetOf(stored.width, stored.height, stored.mines)
+  const preset = (stored.training ? trainingPresetOf : presetOf)(stored.width, stored.height, stored.mines)
   if (!preset) return null
   const total = stored.width * stored.height
   const mine = bits(stored.mine, total)

@@ -37,8 +37,10 @@ export type SaveData = {
   best: BestTimes
   last: Config
   training: boolean
-  /** Training fades finished numbers and plays the easy moves. */
-  focus: boolean
+  /** Training plays the easy moves. */
+  autocomplete: boolean
+  /** Training deals only the end of a board. */
+  endgame: boolean
   sound: boolean
   marks: boolean
   scores: BestLists
@@ -52,7 +54,8 @@ export function defaultSave(): SaveData {
     best: { beginner: null, intermediate: null, expert: null },
     last: configFromPreset('intermediate'),
     training: false,
-    focus: true,
+    autocomplete: true,
+    endgame: false,
     sound: false,
     marks: false,
     scores: { beginner: [], intermediate: [], expert: [] },
@@ -112,7 +115,8 @@ function sanitize(value: unknown): SaveData {
   const last = readConfig(record.last)
   if (last) base.last = last
   if (record.training === true) base.training = true
-  if (record.focus === false) base.focus = false
+  if (record.autocomplete === false) base.autocomplete = false
+  if (record.endgame === true) base.endgame = true
   base.theme = readTheme(record.theme)
   if (record.fit === true) base.fit = true
   if (record.sound === true) base.sound = true

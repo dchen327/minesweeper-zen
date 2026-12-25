@@ -1,10 +1,9 @@
-import { createBoard } from './board'
+import { createBoard, revealCell, type Board } from './board'
+import { playEasy } from './focus'
 import { placeMines } from './placement'
-import { configFromPreset } from '../presets'
+import type { Config } from '../presets'
 import { mulberry32 } from './rng'
 import { solveHard, solvePath, type HardStep, type SolveStep } from './solver'
-
-export type TrainingSize = 'intermediate' | 'expert'
 
 export type TrainingDeal = {
   mines: Uint8Array
@@ -20,6 +19,13 @@ export type TrainingDeal = {
   easy: number
   /** True when finishing needs the mine count. */
   count: boolean
+}
+
+/** What training deals: whole boards from the opening, or only the end of one. */
+export type TrainingKind = { config: Config; opening: boolean }
+
+export function findTraining(seed: number, budgetMs: number, { config, opening }: TrainingKind) {
+  return (opening ? dealOpening : dealTraining)(seed, budgetMs, config)
 }
 
 const MIN_SPOTS = 3
@@ -60,8 +66,7 @@ export function drillDone(
  * The first board of the wanted kind is dealt right away, so a deal takes
  * milliseconds. A board of the other kind is kept only as a fallback.
  */
-export function dealTraining(seed: number, budgetMs: number, size: TrainingSize = 'intermediate'): TrainingDeal | null {
-  const { width, height, mines } = configFromPreset(size)
+export function dealTraining(seed: number, budgetMs: number, { width, height, mines }: Config): TrainingDeal | null {
   const total = width * height
   const started = Date.now()
   const rng = mulberry32(seed)
@@ -108,6 +113,46 @@ export function dealTraining(seed: number, budgetMs: number, size: TrainingSize 
       },
     }
   }
+}
+
+/** How long to look for a board with more hard steps than the best so far. */
+const OPENING_SEARCH_MS = 200
+/** The most of the board that may be solved already when it is dealt from its opening. */
+const MAX_SOLVED = 0.35
+
+/**
+ * A no-guess board from its first opening, with the easy moves played. Of the
+ * boards found in the time that are mostly unsolved, it is the one with the most hard steps.
+ */
+export function dealOpening(
+  seed: number,
+  budgetMs: number,
+  { width, height, mines }: Config,
+): Pick<TrainingDeal, 'mines' | 'revealed' | 'flagged' | 'goalSafe' | 'goalMine'> | null {
+  const total = width * height
+  const rng = mulberry32(seed)
+  const started = Date.now()
+  let best: Board | null = null
+  let most = 0
+  for (;;) {
+    const spent = Date.now() - started
+    if (spent >= budgetMs || (best && spent >= OPENING_SEARCH_MS)) break
+    const first = Math.floor(rng() * total)
+    const board = createBoard(width, height, placeMines(width, height, mines, first, rng))
+    if (board.counts[first] !== 0) continue
+    const steps = solveHard(board, first)
+    if (!steps || steps.length <= most) continue
+    const opened = playEasy(revealCell(board, first)).board
+    let solved = 0
+    for (let i = 0; i < total; i++) solved += opened.revealed[i]! + opened.flagged[i]!
+    if (solved > total * MAX_SOLVED) continue
+    most = steps.length
+    best = opened
+  }
+  if (!best) return null
+  const { mines: placed, revealed, flagged } = best
+  const goalSafe = Uint8Array.from(placed, (mine, i) => (mine || revealed[i] ? 0 : 1))
+  return { mines: placed, revealed, flagged, goalSafe, goalMine: new Uint8Array(total) }
 }
 
 /**

@@ -112,7 +112,7 @@ describe('explaining a hint', () => {
     let pairs = 0
     for (const [size, boards] of [['intermediate', 40], ['expert', 20]] as const) {
       for (let seed = 1; seed <= boards; seed++) {
-        const deal = dealTraining(seed * 13, 20_000, size)!
+        const deal = dealTraining(seed * 13, 20_000, configFromPreset(size))!
         const { width, height } = configFromPreset(size)
         const base = createBoard(width, height, deal.mines)
         for (const step of solveRest({ ...base, revealed: deal.revealed, flagged: deal.flagged })!) {

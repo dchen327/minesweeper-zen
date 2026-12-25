@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { configFromPreset } from '../presets'
+import { configFromPreset, trainingConfig } from '../presets'
+import { restoreGame, snapshotGame } from '../ui/gameSave'
 import { initialState, reducer } from '../ui/reducer'
 import { createBoard, neighborTable } from './board'
 import { mulberry32 } from './rng'
+import { explainHint, findHint } from './hint'
 import { solveRest } from './solver'
-import { dealTraining, type TrainingDeal, type TrainingSize } from './training'
+import { dealOpening, dealTraining, type TrainingDeal } from './training'
 
 /** Replays the deal and reports whether any step left needs the mine count. */
-function restNeedsCount(deal: TrainingDeal, size: TrainingSize): boolean {
+function restNeedsCount(deal: TrainingDeal, size: 'intermediate' | 'expert'): boolean {
   const { width, height } = configFromPreset(size)
   const board = createBoard(width, height, deal.mines)
   board.revealed.set(deal.revealed)
@@ -22,7 +24,7 @@ function seedWanting(count: boolean): number {
   for (let seed = 1; ; seed++) if (mulberry32(seed)() < 0.75 === count) return seed
 }
 
-function hasEasyMove(deal: TrainingDeal, size: TrainingSize): boolean {
+function hasEasyMove(deal: TrainingDeal, size: 'intermediate' | 'expert'): boolean {
   const { width, height } = configFromPreset(size)
   const board = createBoard(width, height, deal.mines)
   const table = neighborTable(width, height)
@@ -47,7 +49,7 @@ describe('training deals', () => {
     ['expert', 1500],
   ] as const) {
     it(`starts a ${size} board past the easy part, with several hard spots left`, () => {
-      const deal = dealTraining(seedWanting(true), budget, size)
+      const deal = dealTraining(seedWanting(true), budget, configFromPreset(size))
       expect(deal).not.toBeNull()
       if (!deal) return
       expect(deal.count).toBe(true)
@@ -73,7 +75,7 @@ describe('training deals', () => {
     }, 10_000)
 
     it(`can finish a ${size} board on patterns alone, with no mine count`, () => {
-      const deal = dealTraining(seedWanting(false), budget, size)
+      const deal = dealTraining(seedWanting(false), budget, configFromPreset(size))
       expect(deal).not.toBeNull()
       if (!deal) return
       expect(deal.count).toBe(false)
@@ -92,13 +94,13 @@ describe('training deals', () => {
       }
       return sum
     }
-    const dealt = (size: TrainingSize) => [3, 8, 21].map((seed) => hash(dealTraining(seed, 20_000, size)!))
+    const dealt = (size: 'intermediate' | 'expert') => [3, 8, 21].map((seed) => hash(dealTraining(seed, 20_000, configFromPreset(size))!))
     expect(dealt('intermediate')).toEqual([361297588, 2774385922, 646564227])
     expect(dealt('expert')).toEqual([2471698455, 2297558098, 2216842201])
   }, 60_000)
 
   it('ends when the rest of the board is open', () => {
-    const deal = dealTraining(11, 800, 'intermediate')
+    const deal = dealTraining(11, 800, configFromPreset('intermediate'))
     expect(deal).not.toBeNull()
     if (!deal) return
     const config = configFromPreset('intermediate')
@@ -124,4 +126,52 @@ describe('training deals', () => {
     }
     expect(state.phase).toBe('won')
   }, 10_000)
+})
+
+describe('boards from the opening', () => {
+  for (const [name, config] of [
+    ['Intermediate', configFromPreset('intermediate')],
+    ['Expert', configFromPreset('expert')],
+    ['Intermediate on a phone', trainingConfig('intermediate', true)],
+    ['Expert on a phone', trainingConfig('expert', true)],
+  ] as const) {
+    it(`gives many decisions and never leaves the player without one: ${name}`, () => {
+      const counts: number[] = []
+      for (let seed = 1; seed <= 6; seed++) {
+        const deal = dealOpening(seed, 20_000, config)!
+        let state = reducer(reducer(initialState(config), { type: 'search', config }), { type: 'dealt', ...deal })
+        const solved = [...deal.revealed, ...deal.flagged].reduce((sum, bit) => sum + bit, 0)
+        expect(solved).toBeLessThanOrEqual(deal.mines.length * 0.35)
+        const rng = mulberry32(seed)
+        let decisions = 0
+        while (state.phase === 'playing' && decisions < 200) {
+          const board = state.board!
+          const step = solveRest(board)?.[0]
+          let index: number
+          if (step) {
+            // Any of the cells it settles, since players do not go in the solver's order.
+            const cells = [...step.safe, ...step.mine]
+            index = cells[Math.floor(rng() * cells.length)]!
+          } else {
+            // The solver skips the biggest tangles, but a hint must still explain them.
+            index = explainHint(board, findHint(board)).at(-1)!.cells[0]!
+          }
+          state = reducer(state, { type: board.mines[index] ? 'flag' : 'reveal', index, now: 1, focus: true })
+          decisions++
+        }
+        expect(state.phase).toBe('won')
+        counts.push(decisions)
+      }
+      expect(counts.sort((a, b) => a - b)[3]).toBeGreaterThanOrEqual(10)
+    }, 60_000)
+  }
+
+  it('keeps a phone board and its level through a reload', () => {
+    const config = trainingConfig('expert', true)
+    const deal = dealOpening(4, 20_000, config)!
+    const state = reducer(reducer(initialState(config), { type: 'search', config }), { type: 'dealt', ...deal })
+    expect(restoreGame(snapshotGame(state, 1), 2)).toMatchObject({ config, phase: 'playing' })
+    // Only training has these sizes.
+    expect(restoreGame({ ...snapshotGame(state, 1), training: false }, 2)).toBeNull()
+  })
 })
