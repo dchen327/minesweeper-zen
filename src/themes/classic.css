@@ -634,7 +634,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .cell.trial {
   --ring: var(--hint-edge);
   border-color: var(--ring);
-  box-shadow: inset 0 0 0 max(2px, calc(var(--cell) * 0.1)) var(--ring);
+  box-shadow: inset 0 0 0 max(2px, calc(var(--cell) * 0.08)) var(--ring);
   z-index: 1;
 }
 
@@ -643,7 +643,11 @@ button { -webkit-tap-highlight-color: transparent; }
 /* The hint's reasoning: the number it is at, and what each tile would be. */
 .cell.current { --ring: var(--hint-mine); }
 
-.cell.trial { background: color-mix(in srgb, var(--ring) 50%, var(--cell-face)); }
+/* An unopened tile's own edge is wide enough to be the outline. */
+.cell.trial {
+  background: color-mix(in srgb, var(--ring) 50%, var(--cell-face));
+  box-shadow: none;
+}
 .cell.trial.mine { --ring: var(--hint-mine); }
 .cell.trial.safe,
 .cell.trial.answer { --ring: var(--good); }
