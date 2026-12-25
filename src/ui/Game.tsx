@@ -100,6 +100,9 @@ function trainingSizeOf(save: SaveData): TrainingSize {
 }
 
 /** A loss keeps the clock running, since it can still be taken back. */
+/** With question marks on, how long a flag in training waits for another click before it counts. */
+const FLAG_HOLD_MS = 600
+
 const clockRuns = (phase: Phase) => phase === 'playing' || phase === 'lost'
 
 export function Game() {
@@ -247,6 +250,15 @@ export function Game() {
     setHint(null)
     setReasons(null)
   }, [board])
+
+  useEffect(() => {
+    if (!state.held) return
+    const timer = window.setTimeout(
+      () => dispatch({ type: 'release', now: Date.now(), focus: focusRef.current }),
+      FLAG_HOLD_MS,
+    )
+    return () => window.clearTimeout(timer)
+  }, [board, state.held])
 
   // On a phone the hinted numbers can be on a part of the board that is scrolled away.
   useEffect(() => {

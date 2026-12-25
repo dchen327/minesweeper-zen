@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { configFromPreset } from '../presets'
+import { restoreGame, snapshotGame } from '../ui/gameSave'
 import { initialState, reducer, type GameState } from '../ui/reducer'
 import { createBoard, neighborTable, toggleFlag, type Board } from './board'
 import { finishedCells, playEasy } from './focus'
@@ -80,6 +81,40 @@ describe('easy moves', () => {
     expect(reducer({ ...base, board, drill }, { ...flag, focus: true }).phase).toBe('won')
     const flagged = { ...base, board: toggleFlag(board, 0), drill }
     expect(reducer(flagged, { ...flag, focus: true }).board!.flagged[0]).toBe(0)
+  })
+
+  it('holds a flag that may become a question mark', () => {
+    const base = { ...initialState(configFromPreset('beginner')), phase: 'playing' as const }
+    const board = open(4, 2, [0, 3], [4, 5, 6, 7])
+    const drill = { safe: Uint8Array.from([0, 1, 1, 0, 0, 0, 0, 0]), mine: new Uint8Array(8) }
+    const flag = { type: 'flag', index: 0, now: 1, marks: true, focus: true } as const
+    const release = { type: 'release', now: 2, focus: true } as const
+    const held = reducer({ ...base, board, drill }, flag)
+    expect([held.held, held.phase, held.board!.flagged[0], held.board!.revealed[1]]).toEqual([true, 'playing', 1, 0])
+    expect(reducer(held, release)).toMatchObject({ phase: 'won', held: false })
+
+    const marked = reducer(held, flag)
+    expect([marked.held, marked.board!.flagged[0], marked.board!.marked[0]]).toEqual([false, 0, 1])
+    expect(reducer(marked, release)).toBe(marked)
+
+    // A flag that solves the board waits too, with or without the easy moves.
+    const last = { safe: new Uint8Array(8), mine: Uint8Array.from([1, 0, 0, 0, 0, 0, 0, 0]) }
+    const solved = reducer({ ...base, board, drill: last }, { ...flag, focus: false })
+    expect(solved.phase).toBe('playing')
+    expect(reducer(solved, { type: 'release', now: 2 }).phase).toBe('won')
+    expect(reducer({ ...base, board }, flag).held).toBe(false)
+  })
+
+  it('still counts a held flag that solved the board after a reload', () => {
+    const state = dealt('intermediate', 3)
+    const index = state.board!.mines.findIndex((bit, i) => bit === 1 && !state.board!.flagged[i])
+    const mine = Uint8Array.from(state.board!.mines, (_, i) => (i === index ? 1 : 0))
+    const drill = { safe: new Uint8Array(mine.length), mine }
+    expect(restoreGame(snapshotGame({ ...state, drill }, 1), 2)!.held).toBe(false)
+    const held = reducer({ ...state, drill }, { type: 'flag', index, now: 1, marks: true, focus: true })
+    const restored = restoreGame(snapshotGame(held, 1), 2)!
+    expect(restored.held).toBe(true)
+    expect(reducer(restored, { type: 'release', now: 3 }).phase).toBe('won')
   })
 
   it('goes back to before the losing click, easy moves included', () => {

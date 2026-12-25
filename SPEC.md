@@ -160,6 +160,7 @@ This usually finds a solvable board within a few tries. We will build it only if
 - Themes: Light mode with six themes or Dark mode with five, and the choice for each mode is remembered. Opened cells are always darker than unopened ones.
 - In Training, pressing hint again explains it a step at a time. Two numbers are explained directly: the tiles they share hold enough mines to fill one of them, so its other tiles are safe. Longer proofs suppose a tile is a mine and follow the numbers until one breaks. Normal games only highlight the numbers.
 - Training has a Focused view, on by default: numbers with nothing left to decide fade, and after each move the cells that single numbers settle are played too. Full board turns both off. Normal games never do either.
+- In Training with Marks (?) on, a flag waits 0.6 s before it counts, so it can be cycled to a question mark.
 - Pressing the face, picking a level or switching Training during a game asks before starting a new one. F2 does not ask.
 
 ## 7. Rendering

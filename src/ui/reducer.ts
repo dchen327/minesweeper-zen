@@ -24,6 +24,8 @@ export type GameState = {
   moves: number[] | null
   /** Cells the latest move settled on the player's behalf. */
   auto: ReadonlySet<number> | null
+  /** A training flag that may yet become a question mark, so what follows from it waits. */
+  held: boolean
   /** The position before the latest move, so one accidental death can be taken back. */
   previous: History | null
 }
@@ -48,6 +50,8 @@ export type Action =
   | { type: 'reveal'; index: number; now: number; focus?: boolean }
   | { type: 'flag'; index: number; now: number; marks?: boolean; focus?: boolean }
   | { type: 'chord'; index: number; now: number; focus?: boolean }
+  /** Lets a held flag count. */
+  | { type: 'release'; now: number; focus?: boolean }
   | { type: 'undo' }
   | { type: 'stop'; now: number }
   | { type: 'pause'; ms: number }
@@ -65,6 +69,7 @@ export function initialState(config: Config): GameState {
     drill: null,
     moves: [],
     auto: null,
+    held: false,
     previous: null,
   }
 }
@@ -129,7 +134,13 @@ export function reducer(state: GameState, action: Action): GameState {
       const board = toggleFlag(state.board, action.index, action.marks)
       if (board === state.board) return state
       const placed = board.flagged[action.index] === 1
+      // With question marks on, the next click may be on its way to one.
+      if (placed && action.marks && state.drill) return remember(state, { ...state, board, auto: null, held: true })
       return remember(state, afterMove(state, board, action.now, placed && action.focus))
+    }
+    case 'release': {
+      if (!state.held || state.phase !== 'playing' || !state.board) return state
+      return afterMove(state, state.board, action.now, action.focus)
     }
     case 'reveal':
     case 'chord': {
@@ -193,10 +204,10 @@ function remember(state: GameState, next: GameState): GameState {
 }
 
 function afterMove(before: GameState, played: Board, now: number, focus = false): GameState {
-  if (played.status === 'lost') return settle({ ...before, auto: null }, played, now)
+  if (played.status === 'lost') return settle({ ...before, auto: null, held: false }, played, now)
   const easy = focus && before.drill && played.status === 'playing' ? playEasy(played) : null
   const board = easy?.board ?? played
-  const state = { ...before, auto: easy && easy.cells.length > 0 ? new Set(easy.cells) : null }
+  const state = { ...before, held: false, auto: easy && easy.cells.length > 0 ? new Set(easy.cells) : null }
   if (
     state.drill &&
     drillDone(board.revealed, board.flagged, state.drill.safe, state.drill.mine)

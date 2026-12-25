@@ -1,4 +1,5 @@
 import { createBoard, type Status } from '../engine/board'
+import { drillDone } from '../engine/training'
 import { presetOf } from '../presets'
 import { MAX_SECONDS } from '../storage'
 import type { GameState } from './reducer'
@@ -118,6 +119,8 @@ export function restoreGame(value: unknown, now: number): GameState | null {
     drill,
     moves: stored.moves ?? null,
     auto: null,
+    // The page may have closed before the flag that solved it counted.
+    held: stored.status === 'playing' && drill != null && drillDone(revealed, flagged, drill.safe, drill.mine),
     previous: readPrevious(stored.previous, board, startedAt),
   }
 }
