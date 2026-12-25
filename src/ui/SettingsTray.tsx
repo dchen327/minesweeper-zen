@@ -17,6 +17,13 @@ const TRAINING: Record<TrainingChoice, string> = {
   counting: 'Counting',
 }
 
+const ABOUT: Record<Practice, string> = {
+  mixed: 'A whole board, from near the start, with lots of hard decisions. The best all-round practice.',
+  endgame: 'Just the last part of a board. Good for a quick puzzle.',
+  tangles: 'Only the trickiest spots, where you need three or more numbers together.',
+  counting: 'Only spots where you need the number of mines left, shown at the top left.',
+}
+
 const ORDER: PresetName[] = ['beginner', 'intermediate', 'expert']
 
 type Props = {
@@ -62,11 +69,36 @@ export function SettingsTray({
 }: Props) {
   /** Once the size changes, the backdrop clears so the board can be seen. */
   const [sizing, setSizing] = useState(false)
+  const [about, setAbout] = useState(false)
   const percent = zoomPercent(zoom)
 
   function resize(next: number) {
     setSizing(true)
     onZoom(Math.min(zoomLimit, sizeFromPercent(next)))
+  }
+
+  if (about) {
+    return (
+      <Dialog title="Training types" onClose={onClose} className="for-settings">
+        <dl className="about">
+          {(Object.keys(ABOUT) as Practice[]).map((kind) => (
+            <div key={kind}>
+              <dt>{TRAINING[kind]}</dt>
+              <dd>{ABOUT[kind]}</dd>
+            </div>
+          ))}
+          <div>
+            <dt>Autocomplete</dt>
+            <dd>Plays the easy moves for you, so you only stop at the decisions above. While training, you can turn it off in Options to play every move yourself.</dd>
+          </div>
+        </dl>
+        <div className="dialog-actions">
+          <button type="button" className="btn" autoFocus onClick={() => setAbout(false)}>
+            Back
+          </button>
+        </div>
+      </Dialog>
+    )
   }
 
   return (
@@ -79,7 +111,7 @@ export function SettingsTray({
             </Choice>
           ))}
         </Row>
-        <Row label="Training" className="training">
+        <Row label="Training" className="training" onInfo={() => setAbout(true)}>
           {(Object.keys(TRAINING) as TrainingChoice[]).map((choice) => (
             <Choice key={choice} on={training === choice} onClick={() => onTraining(choice)}>
               {TRAINING[choice]}
@@ -159,12 +191,19 @@ export function SettingsTray({
   )
 }
 
-function Row({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+type RowProps = { label: string; className?: string; onInfo?: () => void; children: ReactNode }
+
+function Row({ label, className, onInfo, children }: RowProps) {
   return (
     <div className={className ? `settings-row ${className}` : 'settings-row'} role="group" aria-label={label}>
-      <span className="settings-label" aria-hidden>
-        {label}
-      </span>
+      <div className="settings-label">
+        <span aria-hidden>{label}</span>
+        {onInfo && (
+          <button type="button" className="info" aria-label={`About ${label.toLowerCase()}`} onClick={onInfo}>
+            i
+          </button>
+        )}
+      </div>
       <div className="settings-choices">{children}</div>
     </div>
   )

@@ -765,11 +765,48 @@ button { -webkit-tap-highlight-color: transparent; }
 /* Labels in one column, and equal widths within each row, so every edge lines up. */
 .settings-row {
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
+  grid-template-columns: 96px minmax(0, 1fr);
   align-items: center;
 }
 
-.settings-label { font-size: 16px; color: var(--ink-soft); }
+.settings-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 16px;
+  color: var(--ink-soft);
+}
+
+.info {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  font: italic 700 13px/1 Georgia, serif;
+  cursor: pointer;
+}
+
+/* Easier to hit with a thumb than it looks. */
+.info::after {
+  content: '';
+  position: absolute;
+  inset: -11px;
+}
+
+.about {
+  display: grid;
+  gap: 14px;
+  margin: 0 0 18px;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+.about dt { font-weight: 700; }
+.about dd { margin: 2px 0 0; color: var(--ink-soft); }
 
 .settings-choices {
   display: grid;
