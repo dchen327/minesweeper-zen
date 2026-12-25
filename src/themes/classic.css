@@ -22,6 +22,7 @@
   --btn-down: #b5b5b5;
   --input: #fff;
   --hint: #ffe56a;
+  --hint-mine: #e01414;
   --hint-edge: #e2a100;
   --boom: #ff2a2a;
   --flag: #de1b1b;
@@ -55,6 +56,7 @@
   --ink-soft2: #3f3c38;
   --icon: #33312e;
   --input: #eeece8;
+  --hint-mine: #cf2f2a;
   --hint: #ecd68a;
   --hint-edge: #b98a1c;
   --boom: #e85b55;
@@ -183,6 +185,7 @@
   --n8: #b4bac2;
   --n5: #eab27a;
   --n3: #ff9188;
+  --hint-mine: #ff6a5e;
   --hint: #4a3f14;
   --n2: #86cf8f;
   --n7: #f0f2f4;
@@ -627,24 +630,32 @@ button { -webkit-tap-highlight-color: transparent; }
 
 .cell.exploded { background: var(--boom); }
 
-.cell.pattern {
-  background: var(--hint);
-  box-shadow: inset 0 0 0 3px var(--hint-edge);
+.cell.pattern,
+.cell.trial {
+  --ring: var(--hint-edge);
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 max(2px, calc(var(--cell) * 0.1)) var(--ring);
   z-index: 1;
 }
 
-/* The hint's reasoning: the number it is at, and what each tile would be. */
-.cell.current { box-shadow: inset 0 0 0 3px var(--boom); }
+.cell.pattern { background: var(--hint); }
 
-.cell.trial { box-shadow: inset 0 0 0 3px var(--hint-edge); z-index: 1; }
-.cell.trial.mine { box-shadow: inset 0 0 0 3px var(--boom); }
+/* The hint's reasoning: the number it is at, and what each tile would be. */
+.cell.current { --ring: var(--hint-mine); }
+
+.cell.trial { background: color-mix(in srgb, var(--ring) 50%, var(--cell-face)); }
+.cell.trial.mine { --ring: var(--hint-mine); }
 .cell.trial.safe,
-.cell.trial.answer { box-shadow: inset 0 0 0 3px var(--good); }
+.cell.trial.answer { --ring: var(--good); }
+.cell.trial.safe { background: color-mix(in srgb, var(--ring) 25%, var(--cell-face)); }
 
 .tick {
   color: var(--good);
   font-weight: 900;
 }
+
+.cell.answer .tick { color: var(--cell-face); }
+.cell.trial.answer { background: var(--good); }
 
 .hint-note {
   position: fixed;
