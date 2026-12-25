@@ -158,7 +158,7 @@ This usually finds a solvable board within a few tries. We will build it only if
   - Pixel-crisp mine and flag icons as inline SVG.
 - Zoom: phones pinch. Desktops pinch a trackpad, hold Ctrl and scroll, or use − / + in settings, shown as a percentage of the 28 px cell (16–112 px). On desktop the header shrinks with a small board but never grows past its normal size, and zoom stops where the whole game fills the window. Fit, on desktop only, keeps it at that size as the window and the level change, until the player zooms by hand. On phones a board larger than the screen scrolls inside the panel.
 - Themes: Light mode with six themes or Dark mode with five, and the choice for each mode is remembered. Opened cells are always darker than unopened ones.
-- In Training, pressing hint again explains it a step at a time: suppose a tile is a mine, follow the numbers until one breaks, then show the safe tile. Normal games only highlight the numbers.
+- In Training, pressing hint again explains it a step at a time. Two numbers are explained directly: the tiles they share hold enough mines to fill one of them, so its other tiles are safe. Longer proofs suppose a tile is a mine and follow the numbers until one breaks. Normal games only highlight the numbers.
 - Training has a Focused view, on by default: numbers with nothing left to decide fade, and after each move the cells that single numbers settle are played too. Full board turns both off. Normal games never do either.
 - Pressing the face, picking a level or switching Training during a game asks before starting a new one. F2 does not ask.
 

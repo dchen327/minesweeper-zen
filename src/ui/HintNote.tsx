@@ -10,9 +10,10 @@ export function trialsOf(steps: HintStep[]): Map<number, Trial> {
   const trials = new Map<number, Trial>()
   const last = steps[steps.length - 1]
   // By then the supposed mine is disproved, so only the answer is left to show.
-  const shown = last?.kind === 'answer' ? [last] : steps
-  for (const { kind, cells } of shown) {
-    const trial = kind === 'answer' || kind === 'safe' ? kind : kind === 'count' ? 'share' : 'mine'
+  const shown = last?.kind === 'answer' && steps[0]!.kind !== 'overlap' ? [last] : steps
+  for (const { kind, cells, need, free } of shown) {
+    const share = kind === 'count' || (kind === 'overlap' && need < free)
+    const trial = kind === 'answer' || kind === 'safe' ? kind : share ? 'share' : 'mine'
     for (const cell of cells) trials.set(cell, trial)
   }
   return trials
@@ -39,6 +40,12 @@ export function stepText(board: Board, steps: HintStep[]): string {
     const left = need === 1 ? 'Only 1 mine is left' : `Only ${need} mines are left`
     return step.numbers!.length === 1 ? `${left}, and this number needs ${need === 1 ? 'it' : 'them all'}.` : `${left}, and these numbers need them all.`
   }
+  if (kind === 'overlap') {
+    if (need === free) return `${name} needs ${mines(need)} with ${tiles(free)} left, so ${many ? 'these are mines' : 'this is a mine'}.`
+    const outside = free - cells.length
+    if (outside === 0) return `${name} needs ${mines(need)}, and ${need === 1 ? 'it has' : 'they have'} to be in these ${cells.length} tiles.`
+    return `${name} needs ${mines(need)}. Only ${outside} can go elsewhere, so ${many ? `these ${cells.length} tiles hold` : 'this tile holds'} at least ${need - outside}.`
+  }
   if (kind === 'suppose') return 'What if this were a mine?'
   if (kind === 'safe') {
     if (at == null) return 'That would be the last mine, so every other tile would be safe.'
@@ -50,6 +57,10 @@ export function stepText(board: Board, steps: HintStep[]): string {
     return `${name} would need ${mines(need)} with ${tiles(free)} left. That's impossible!`
   }
   if (kind === 'stuck') return "However you go on from here, the yellow numbers can't all be right."
+  if (at != null) {
+    const safe = many ? 'these tiles are safe' : board.flagged[cells[0]!] ? 'this flag is wrong' : 'this tile is safe'
+    return steps.length > 1 ? `That gives this ${board.counts[at]} all its mines, so ${safe}.` : `${name} already has all its mines, so ${safe}.`
+  }
   if (steps[steps.length - 2]?.kind === 'count') return many ? 'So these tiles are safe.' : 'So this tile is safe.'
   return board.flagged[cells[0]!] ? "So it can't be a mine: this flag is wrong." : "So it can't be a mine: this tile is safe."
 }

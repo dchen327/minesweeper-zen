@@ -83,9 +83,11 @@ function readClues(board: Board, known: Uint8Array): Clue[] {
 }
 
 /**
- * One step of showing that a cell is safe, usually by supposing it is a mine:
+ * One step of showing that a cell is safe, directly where two numbers are enough
+ * and otherwise by supposing it is a mine:
  * - `known`: mines the numbers already give away, for a hint that counts mines
  * - `count`: numbers that share no cells and need every mine left between them
+ * - `overlap`: cells shared by two numbers, which hold enough of one's mines to fill the other
  * - `suppose`: the cell to try a mine on
  * - `safe` and `mine`: what a number then says about the cells it has left
  * - `broken`: the number that can no longer be right
@@ -93,7 +95,7 @@ function readClues(board: Board, known: Uint8Array): Clue[] {
  * - `answer`: the cells are safe
  */
 export type HintStep = {
-  kind: 'known' | 'count' | 'suppose' | 'safe' | 'mine' | 'broken' | 'stuck' | 'answer'
+  kind: 'known' | 'count' | 'overlap' | 'suppose' | 'safe' | 'mine' | 'broken' | 'stuck' | 'answer'
   /** The number it follows from, or null when it is the mines left on the board. */
   at: number | null
   cells: number[]
@@ -137,6 +139,11 @@ export function explainHint(board: Board, hint: Hint): HintStep[] {
     }
   }
 
+  if (!total) {
+    const direct = directly(used)
+    if (direct) return direct
+  }
+
   // The hinted numbers are the fewest, but a line of reasoning may need a few more.
   for (const from of [used, clues]) {
     const all = total ? [...from, total] : from
@@ -155,6 +162,26 @@ export function explainHint(board: Board, hint: Hint): HintStep[] {
   const target = targets.find((cell) => search.find(used, cell, true) === 'none')
   if (target == null) return []
   return [...steps, { ...last(target), kind: 'suppose' }, { ...last(target), kind: 'stuck', cells: [] }, last(target)]
+}
+
+/** The way a player sees it: a number that is full, or that another number fills through the cells they share. */
+function directly(clues: Clue[]): HintStep[] | null {
+  const safe = (at: number, cells: number[]): HintStep => ({ kind: 'answer', at, cells, need: 0, free: cells.length })
+  const full = clues.find((clue) => clue.k === 0)
+  if (full) return [safe(full.at, full.cells)]
+  let best: HintStep[] | null = null
+  let fewest = Infinity
+  for (const from of clues) {
+    for (const to of clues) {
+      const shared = from.cells.filter((cell) => to.cells.includes(cell))
+      const rest = to.cells.filter((cell) => !shared.includes(cell))
+      const outside = from.cells.length - shared.length
+      if (from === to || rest.length === 0 || from.k - outside !== to.k || outside >= fewest) continue
+      fewest = outside
+      best = [{ kind: 'overlap', at: from.at, cells: shared, need: from.k, free: from.cells.length }, safe(to.at, rest)]
+    }
+  }
+  return best
 }
 
 /** The fewest numbers that share no cells and need exactly `mines` between them. */

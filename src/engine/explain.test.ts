@@ -41,6 +41,18 @@ function follow(board: Board, steps: HintStep[]): void {
       expect([...step.cells].sort()).toEqual(cells.sort())
       expect(parts.reduce((sum, part) => sum + part.need, 0)).toBe(read(null).need)
       expect(step.need).toBe(read(null).need)
+    } else if (step.kind === 'overlap') {
+      const { free, need } = read(step.at)
+      expect([step.need, step.free]).toEqual([need, free.length])
+      expect(step.cells.every((cell) => free.includes(cell))).toBe(true)
+    } else if (step.kind === 'answer' && step.at != null) {
+      expect(at).toBe(steps.length - 1)
+      const { free, need } = read(step.at)
+      const shared = at > 0 ? steps[0]!.cells : []
+      // The mines the shared cells must hold are all that the number still needs.
+      expect(at > 0 ? steps[0]!.need - (steps[0]!.free - shared.length) : 0).toBe(need)
+      expect([...shared, ...step.cells].sort()).toEqual([...free].sort())
+      for (const cell of step.cells) expect([mines[cell], revealed[cell]]).toEqual([0, 0])
     } else if (step.kind === 'answer') {
       expect(at).toBe(steps.length - 1)
       for (const cell of step.cells) expect([mines[cell], revealed[cell]]).toEqual([0, 0])
@@ -82,9 +94,22 @@ describe('explaining a hint', () => {
     expect([at(5, 7), at(5, 8)]).toContain(steps.at(-1)!.cells[0])
   })
 
+  it('explains two numbers by the tiles they share', () => {
+    // The left 3 needs one mine in the two gaps, which fills the right 3 too.
+    const board = draw(['F*??', 'F33F', '112F'])
+    board.counts.set([3, 3], 5)
+    const steps = explainHint(board, findHint(board))
+    follow(board, steps)
+    expect(steps.map(({ kind, at, cells }) => [kind, at, cells])).toEqual([
+      ['overlap', 5, [1, 2]],
+      ['answer', 6, [3]],
+    ])
+  })
+
   it('gives reasons that hold for every hard step of many training boards', () => {
     let hints = 0
     let stuck = 0
+    let pairs = 0
     for (const [size, boards] of [['intermediate', 40], ['expert', 20]] as const) {
       for (let seed = 1; seed <= boards; seed++) {
         const deal = dealTraining(seed * 13, 20_000, size)!
@@ -96,12 +121,17 @@ describe('explaining a hint', () => {
           const hint = findHint(board)
           const steps = explainHint(board, hint)
           expect(steps.length).toBeGreaterThan(1)
+          if (hint.numbers.length === 2 && !hint.mineCount) {
+            expect(steps.map(({ kind }) => kind)).toEqual(['overlap', 'answer'])
+            pairs++
+          }
           follow(board, steps)
           hints++
           if (steps.some(({ kind }) => kind === 'stuck')) stuck++
         }
       }
     }
+    expect(pairs / hints).toBeGreaterThan(0.5)
     expect(stuck / hints).toBeLessThan(0.05)
   }, 60_000)
 
