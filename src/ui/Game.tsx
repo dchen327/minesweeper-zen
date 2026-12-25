@@ -5,13 +5,14 @@ import type { TrainingRequest, TrainingResult } from '../engine/generator.worker
 import { dealTraining as findTrainingDeal, type TrainingSize } from '../engine/training'
 import { spaceAction, touchAction } from '../engine/input'
 import { finishedCells } from '../engine/focus'
-import { findHint, type Hint } from '../engine/hint'
+import { explainHint, findHint, type Hint, type HintStep } from '../engine/hint'
 import { placeMines } from '../engine/placement'
 import { mulberry32, randomSeed } from '../engine/rng'
 import { configFromPreset, type PresetName } from '../presets'
 import { MAX_SECONDS, ZOOM_BASE, ZOOM_MAX_TOUCH, ZOOM_MIN, clampZoom, loadSave, recordBest, recordScore, writeSave, type BestLists, type BestTimes, type SaveData } from '../storage'
 import { Board } from './Board'
 import { Dialog } from './Dialog'
+import { HintNote, introText, stepText, trialsOf } from './HintNote'
 import { Header } from './Header'
 import { LeaderboardDialog } from './Leaderboard'
 import {
@@ -158,7 +159,19 @@ export function Game() {
   const [pressed, setPressed] = useState<ReadonlySet<number>>(() => new Set())
   const [showWait, setShowWait] = useState(false)
   const [hint, setHint] = useState<Hint | null>(null)
-  const pattern = useMemo(() => new Set(hint?.numbers), [hint])
+  /** The hint's reasoning, in training, and how many of its steps are showing. */
+  const [reasons, setReasons] = useState<{ steps: HintStep[]; shown: number } | null>(null)
+  const told = useMemo(() => reasons?.steps.slice(0, reasons.shown) ?? [], [reasons])
+  const step = told[told.length - 1]
+  const pattern = useMemo(() => {
+    const numbers = new Set(hint?.numbers)
+    for (const { at, numbers: more } of told) {
+      if (at != null) numbers.add(at)
+      for (const number of more ?? []) numbers.add(number)
+    }
+    return numbers
+  }, [hint, told])
+  const trials = useMemo(() => trialsOf(told), [told])
 
   const stateRef = useRef(state)
   stateRef.current = state
@@ -232,19 +245,21 @@ export function Game() {
 
   useEffect(() => {
     setHint(null)
+    setReasons(null)
   }, [board])
 
   // On a phone the hinted numbers can be on a part of the board that is scrolled away.
   useEffect(() => {
     const field = gridRef.current?.closest('.field')
-    if (!field || pattern.size === 0) return
+    if (!field || (pattern.size === 0 && trials.size === 0)) return
     const view = field.getBoundingClientRect()
-    const away = [...field.querySelectorAll('.cell.pattern')].find((cell) => {
+    const now = field.querySelectorAll('.cell.current, .cell.trial.answer')
+    const away = [...(now.length > 0 ? now : field.querySelectorAll('.cell.pattern, .cell.trial'))].find((cell) => {
       const box = cell.getBoundingClientRect()
       return box.left < view.left || box.right > view.right || box.top < view.top || box.bottom > view.bottom
     })
     away?.scrollIntoView({ block: 'center', inline: 'center' })
-  }, [pattern])
+  }, [pattern, trials])
 
   useEffect(() => {
     prefetchLeaderboards()
@@ -861,7 +876,13 @@ export function Game() {
   function showHint() {
     const current = stateRef.current
     if (current.phase !== 'playing' || !current.board) return
-    setHint(findHint(current.board))
+    if (!hint || !training) {
+      setHint(findHint(current.board))
+      return
+    }
+    // Again in training explains the hint, a step at a time.
+    const steps = reasons?.steps ?? explainHint(current.board, hint)
+    setReasons({ steps, shown: Math.min((reasons?.shown ?? 0) + 1, steps.length) })
   }
 
   function doReveal(index: number) {
@@ -1501,6 +1522,8 @@ export function Game() {
           pattern={pattern}
           finished={finished}
           auto={state.auto}
+          trials={trials}
+          current={step?.at ?? null}
           undo={canUndo}
           onUndo={undoLoss}
           covered={covered}
@@ -1510,6 +1533,13 @@ export function Game() {
         />
       </div>
 
+      {training && board && hint && (hint.mineCount || hint.numbers.length > 0) && (
+        <HintNote
+          text={step ? stepText(board, told) : introText(hint)}
+          progress={step ? `${reasons!.shown} of ${reasons!.steps.length}` : ''}
+          gridRef={gridRef}
+        />
+      )}
       {settingsOpen && (
         <SettingsTray
           preset={config.preset}

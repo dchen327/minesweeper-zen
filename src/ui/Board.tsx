@@ -1,6 +1,7 @@
 import type { MouseEvent, Ref } from 'react'
 import type { Board as BoardState } from '../engine/board'
 import { Cell } from './Cell'
+import type { Trial } from './HintNote'
 
 type Props = {
   width: number
@@ -18,6 +19,8 @@ type Props = {
   pattern: ReadonlySet<number>
   finished: Uint8Array | null
   auto: ReadonlySet<number> | null
+  trials: ReadonlyMap<number, Trial>
+  current: number | null
   undo: boolean
   /** Whether the clock is running, which training has none of. */
   timed: boolean
@@ -44,6 +47,8 @@ export function Board({
   pattern,
   finished,
   auto,
+  trials,
+  current,
   undo,
   timed,
   ranked,
@@ -74,6 +79,8 @@ export function Board({
         pattern={pattern.has(index)}
         finished={finished?.[index] === 1}
         auto={auto?.has(index) ?? false}
+        trial={trials.get(index)}
+        current={current === index}
       />,
     )
   }

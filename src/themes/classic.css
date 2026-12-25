@@ -633,6 +633,45 @@ button { -webkit-tap-highlight-color: transparent; }
   z-index: 1;
 }
 
+/* The hint's reasoning: the number it is at, and what each tile would be. */
+.cell.current { box-shadow: inset 0 0 0 3px var(--boom); }
+
+.cell.trial { box-shadow: inset 0 0 0 3px var(--hint-edge); z-index: 1; }
+.cell.trial.mine { box-shadow: inset 0 0 0 3px var(--boom); }
+.cell.trial.safe,
+.cell.trial.answer { box-shadow: inset 0 0 0 3px var(--good); }
+
+.tick {
+  color: var(--good);
+  font-weight: 900;
+}
+
+.hint-note {
+  position: fixed;
+  z-index: 3;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(460px, calc(100vw - 20px));
+  padding: 8px 14px;
+  background: var(--panel);
+  color: var(--ink);
+  border: 2px solid;
+  border-color: var(--bevel-light) var(--bevel-darker) var(--bevel-darker) var(--bevel-light);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  font-size: 17px;
+  line-height: 1.3;
+  text-align: center;
+  pointer-events: none;
+}
+
+.hint-progress {
+  margin-left: 10px;
+  color: var(--ink-soft2);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
 /* Focused training: what is settled steps back, so the open questions stand out. */
 .cell.finished .count,
 .cell.finished .icon { opacity: 0.22; }

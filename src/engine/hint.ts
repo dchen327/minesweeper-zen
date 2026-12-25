@@ -30,39 +30,221 @@ export interface Hint {
  * counted, otherwise it would point at numbers all over the board.
  */
 export function findHint(board: Board): Hint {
-  const n = board.mines.length
-  const table = neighborTable(board.width, board.height)
-  const known = Uint8Array.from(board.flagged, (flag, i) => (flag && board.mines[i] ? 1 : 0))
-
-  const readClues = () => {
-    const clues: Clue[] = []
-    for (let at = 0; at < n; at++) {
-      if (!board.revealed[at]) continue
-      const cells: number[] = []
-      let k = board.counts[at]!
-      for (const next of table[at]!) {
-        if (known[next]) k--
-        else if (!board.revealed[next]) cells.push(next)
-      }
-      if (cells.length > 0) clues.push({ at, order: clues.length, cells, k })
-    }
-    return clues
-  }
-
-  const clues = readClues()
-  const edge = [...new Set(clues.flatMap((clue) => clue.cells))]
+  const clues = readClues(board, rightFlags(board))
+  const edge = edgeOf(clues)
   const search = new LayoutSearch(clues, board.mines)
   const local = smallestProof(clues, edge.filter((cell) => !board.mines[cell]), search)
   if (local) return { numbers: local.map((clue) => clue.at), mineCount: false }
 
-  for (const cell of edge) {
-    if (board.mines[cell] && search.find(clues, cell, false) === 'none') known[cell] = 1
-  }
-  const hidden: number[] = []
-  for (let cell = 0; cell < n; cell++) if (!board.revealed[cell] && !known[cell]) hidden.push(cell)
-  const left = readClues()
+  const known = withProvenMines(board, clues, search)
+  const hidden = hiddenCells(board, known)
+  const left = readClues(board, known)
   const counted = smallestProof(left, hidden.filter((cell) => !board.mines[cell]), new LayoutSearch(left, board.mines, hidden))
   return counted ? { numbers: counted.map((clue) => clue.at), mineCount: true } : { numbers: [], mineCount: false }
+}
+
+function rightFlags(board: Board): Uint8Array {
+  return Uint8Array.from(board.flagged, (flag, i) => (flag && board.mines[i] ? 1 : 0))
+}
+
+function edgeOf(clues: Clue[]): number[] {
+  return [...new Set(clues.flatMap((clue) => clue.cells))]
+}
+
+/** The right flags, plus every mine the numbers already give away. */
+function withProvenMines(board: Board, clues: Clue[], search: LayoutSearch): Uint8Array {
+  const known = rightFlags(board)
+  for (const cell of edgeOf(clues)) {
+    if (board.mines[cell] && search.find(clues, cell, false) === 'none') known[cell] = 1
+  }
+  return known
+}
+
+function hiddenCells(board: Board, known: Uint8Array): number[] {
+  const hidden: number[] = []
+  for (let cell = 0; cell < board.mines.length; cell++) if (!board.revealed[cell] && !known[cell]) hidden.push(cell)
+  return hidden
+}
+
+function readClues(board: Board, known: Uint8Array): Clue[] {
+  const table = neighborTable(board.width, board.height)
+  const clues: Clue[] = []
+  for (let at = 0; at < board.mines.length; at++) {
+    if (!board.revealed[at]) continue
+    const cells: number[] = []
+    let k = board.counts[at]!
+    for (const next of table[at]!) {
+      if (known[next]) k--
+      else if (!board.revealed[next]) cells.push(next)
+    }
+    if (cells.length > 0) clues.push({ at, order: clues.length, cells, k })
+  }
+  return clues
+}
+
+/**
+ * One step of showing that a cell is safe, usually by supposing it is a mine:
+ * - `known`: mines the numbers already give away, for a hint that counts mines
+ * - `count`: numbers that share no cells and need every mine left between them
+ * - `suppose`: the cell to try a mine on
+ * - `safe` and `mine`: what a number then says about the cells it has left
+ * - `broken`: the number that can no longer be right
+ * - `stuck`: something breaks whichever way it goes on, with no single line to follow
+ * - `answer`: the cells are safe
+ */
+export type HintStep = {
+  kind: 'known' | 'count' | 'suppose' | 'safe' | 'mine' | 'broken' | 'stuck' | 'answer'
+  /** The number it follows from, or null when it is the mines left on the board. */
+  at: number | null
+  cells: number[]
+  /** Mines the number still needs just before this step, and the cells it has left for them. */
+  need: number
+  free: number
+  /** The numbers behind a `count`. */
+  numbers?: number[]
+}
+
+/** The reasoning behind a hint, a step at a time. Empty when there is no hint. */
+export function explainHint(board: Board, hint: Hint): HintStep[] {
+  const { mines } = board
+  let known = rightFlags(board)
+  let clues = readClues(board, known)
+  const steps: HintStep[] = []
+  let total: Clue | null = null
+  if (hint.mineCount) {
+    const before = known
+    known = withProvenMines(board, clues, new LayoutSearch(clues, mines))
+    const given = [...known.keys()].filter((cell) => known[cell] && !before[cell])
+    if (given.length > 0) steps.push({ kind: 'known', at: null, cells: given, need: 0, free: 0 })
+    clues = readClues(board, known)
+    const hidden = hiddenCells(board, known)
+    total = { at: -1, order: -1, cells: hidden, k: hidden.filter((cell) => mines[cell]).length }
+  }
+
+  const numbers = new Set(hint.numbers)
+  const used = clues.filter((clue) => numbers.has(clue.at))
+  if (used.length === 0 && !total) return []
+  const targets = (total ? total.cells : edgeOf(used)).filter((cell) => !mines[cell])
+  const last = (cell: number): HintStep => ({ kind: 'answer', at: null, cells: [cell], need: 0, free: 0 })
+
+  if (total) {
+    const share = shareOut(used, total.k) ?? shareOut(clues, total.k)
+    const taken = new Set(share?.flatMap((clue) => clue.cells))
+    const rest = total.cells.filter((cell) => !taken.has(cell))
+    if (share && rest.length > 0) {
+      const count: HintStep = { kind: 'count', at: null, cells: [...taken], need: total.k, free: 0, numbers: share.map((clue) => clue.at) }
+      return [...steps, count, { ...last(rest[0]!), cells: rest }]
+    }
+  }
+
+  // The hinted numbers are the fewest, but a line of reasoning may need a few more.
+  for (const from of [used, clues]) {
+    const all = total ? [...from, total] : from
+    let best: HintStep[] | null = null
+    let answer = -1
+    for (const target of targets) {
+      const line = contradiction(all, target)
+      if (!line || (best && line.length >= best.length)) continue
+      best = line
+      answer = target
+    }
+    if (best) return [...steps, ...best, last(answer)]
+  }
+
+  const search = new LayoutSearch(clues, mines, total?.cells ?? null)
+  const target = targets.find((cell) => search.find(used, cell, true) === 'none')
+  if (target == null) return []
+  return [...steps, { ...last(target), kind: 'suppose' }, { ...last(target), kind: 'stuck', cells: [] }, last(target)]
+}
+
+/** The fewest numbers that share no cells and need exactly `mines` between them. */
+function shareOut(clues: Clue[], mines: number): Clue[] | null {
+  const useful = clues.filter((clue) => clue.k > 0).sort((a, b) => b.k - a.k)
+  const taken = new Set<number>()
+  const picked: Clue[] = []
+  let best: Clue[] | null = null
+  let nodes = 0
+  const pick = (from: number, left: number): void => {
+    if (left === 0) {
+      best = [...picked]
+      return
+    }
+    for (let at = from; at < useful.length; at++) {
+      const clue = useful[at]!
+      // They are in order of need, so no later number can do better.
+      if (++nodes > PROOF_NODES || (best && picked.length + Math.ceil(left / clue.k) >= best.length)) return
+      if (clue.k > left || clue.cells.some((cell) => taken.has(cell))) continue
+      for (const cell of clue.cells) taken.add(cell)
+      picked.push(clue)
+      pick(at + 1, left - clue.k)
+      picked.pop()
+      for (const cell of clue.cells) taken.delete(cell)
+    }
+  }
+  pick(0, mines)
+  return best
+}
+
+/** Follows a mine on `target` from number to number until one breaks, or null if none does. */
+function contradiction(clues: Clue[], target: number): HintStep[] | null {
+  const value = new Map([[target, true]])
+  /** The number behind each step so far, and the earlier steps it rests on. */
+  const line: { clue: Clue; causes: number[] }[] = []
+  /** The step that settled each cell. The supposed mine came before them all. */
+  const settledBy = new Map([[target, -1]])
+
+  for (;;) {
+    let next: { clue: Clue; causes: number[]; step: HintStep } | null = null
+    for (const clue of clues) {
+      const step = read(clue, value)
+      if (!step) continue
+      // Being full rests on the mines around a number, and running out of room on the safe cells.
+      const full = step.need <= 0
+      const causes = clue.cells.filter((cell) => value.get(cell) === full).map((cell) => settledBy.get(cell)!)
+      if (step.kind === 'broken') return retell(clue, causes)
+      // Few cells at a time are easier to follow.
+      if (!next || step.free < next.step.free) next = { clue, causes, step }
+    }
+    if (!next) return null
+    for (const cell of next.step.cells) {
+      value.set(cell, next.step.kind === 'mine')
+      settledBy.set(cell, line.length)
+    }
+    line.push(next)
+  }
+
+  /** Tells the line again with only the steps its ending rests on. */
+  function retell(ending: Clue, causes: number[]): HintStep[] {
+    const keep = new Set<number>()
+    const open = [...causes]
+    while (open.length) {
+      const at = open.pop()!
+      if (at < 0 || keep.has(at)) continue
+      keep.add(at)
+      open.push(...line[at]!.causes)
+    }
+    const steps: HintStep[] = [{ kind: 'suppose', at: null, cells: [target], need: 0, free: 0 }]
+    const known = new Map([[target, true]])
+    for (const clue of [...line.filter((_, at) => keep.has(at)).map((step) => step.clue), ending]) {
+      const step = read(clue, known)
+      if (!step) continue
+      steps.push(step)
+      if (step.kind === 'broken') break
+      for (const cell of step.cells) known.set(cell, step.kind === 'mine')
+    }
+    return steps
+  }
+}
+
+/** What a number says about the cells it has left, or null while it leaves a choice. */
+function read({ at, cells, k }: Clue, value: ReadonlyMap<number, boolean>): HintStep | null {
+  const left = cells.filter((cell) => !value.has(cell))
+  const need = k - cells.filter((cell) => value.get(cell)).length
+  const free = left.length
+  const from = { at: at < 0 ? null : at, need, free }
+  if (need < 0 || need > free) return { ...from, kind: 'broken', cells: [] }
+  if (free === 0 || (need !== 0 && need !== free)) return null
+  return { ...from, kind: need === 0 ? 'safe' : 'mine', cells: left }
 }
 
 /**
